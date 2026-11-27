@@ -61,10 +61,14 @@ export function Today() {
   const brudiPerson = state.meta.brudiPerson ?? ''
 
   useEffect(() => {
-    if (!brudiIds) return
     // Ohne gewaehltes Konto gibt es nichts zu holen — im Bestand liegen zwei,
     // und raten waere hier die schlechteste aller Moeglichkeiten.
     if (!brudiPerson) { setBrudiState('ohne'); return }
+    // **Nicht auf vorhandene Essens-Rubriken pruefen.** Hier stand einmal
+    // `if (!brudiIds) return`, und damit kam ein frisches Konto nie an seine
+    // Werte: der Abruf haette die Rubrik anlegen sollen (`ensureSourceChecks`
+    // weiter unten) und lief genau dann nicht, wenn sie noch fehlte. Wer das
+    // Konto waehlt, will die Werte — das ist die Bedingung, nicht die Kachel.
 
     let ab = false
     setBrudiState('laden')
@@ -477,7 +481,7 @@ export function Today() {
             onOpen={() => setStats(def)}
             onAddOption={(o) => addOption(def, o)}
             onRemoveOption={(o) => removeOption(def, o)}
-            externalState={def.kind === 'external' ? brudiState : undefined}
+            externalState={def.source === 'brudi' ? brudiState : undefined}
             dayValues={entry?.values}
             dropped={(entry?.dropped ?? []).includes(def.id)}
           />

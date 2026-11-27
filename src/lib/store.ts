@@ -729,6 +729,17 @@ function authMessage(e: { message: string; code?: string }): string {
   if (code === 'same_password') return 'Das ist das alte Passwort.'
   if (code === 'weak_password') return 'Zu schwaches Passwort.'
   if (/for security purposes/i.test(e.message)) return 'Zu schnell hintereinander. Kurz warten.'
+  /*
+   * Eine unbekannte Adresse legt beim Magic Link einen Nutzer an, und der
+   * Trigger `otaat_only_invited` laesst das nicht zu. Sein Text waere
+   * brauchbar — nur kommt er nie an: die Ausnahme bricht die Transaktion ab,
+   * GoTrue meldet darauf `unexpected_failure` mit "Database error saving new
+   * user", und davor stand in der App "Fehler beim Anlegen". Das ist in
+   * dieser App der einzige Grund, an dem das Anlegen scheitern kann.
+   */
+  if (code === 'unexpected_failure' || /database error (saving|creating)/i.test(e.message)) {
+    return 'Diese Adresse ist nicht freigeschaltet. OTAAT lässt nur eingeladene Adressen zu — frag Denis.'
+  }
   return e.message
 }
 
