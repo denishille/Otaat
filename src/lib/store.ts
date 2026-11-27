@@ -491,11 +491,23 @@ export async function pushAll() {
   emit()
   try {
     const uid = userId
-    await replaceTable(
-      T.checks,
-      state.checks.map((c) => ({ id: c.id, user_id: uid, payload: c })),
-      state.checks.map((c) => c.id),
-    )
+    /*
+     * **Die Zeilen-Id traegt den Nutzer**, genau wie bei den Tagen.
+     *
+     * Der Primaerschluessel von `otaat_checks` ist `id` allein, und die
+     * Rubriken aus dem Regal haben feste Kennungen: `sleep`, `work`,
+     * `brudi_kcal`. Ein zweites Konto schrieb damit auf die Zeile des
+     * ersten, RLS warf 403 ("new row violates row-level security policy
+     * (USING expression)"), und der Abgleich stand. Kein zweiter Nutzer
+     * konnte je eine Regal-Rubrik haben.
+     *
+     * Gelesen wird ohnehin nur `payload`, die Zeilen-Id steht nirgends
+     * sonst — deshalb reicht das Praefix und es braucht keine Migration am
+     * Schema. Die alten Zeilen ohne Praefix raeumt derselbe Abgleich beim
+     * naechsten Schub weg, weil sie nicht mehr in `keepIds` stehen.
+     */
+    const checkRows = state.checks.map((c) => ({ id: `${uid}:${c.id}`, user_id: uid, payload: c }))
+    await replaceTable(T.checks, checkRows, checkRows.map((r) => r.id))
     const dayRows = Object.values(state.days).map((d) => ({ id: `${uid}:${d.date}`, user_id: uid, date: d.date, payload: d }))
     await replaceTable(T.days, dayRows, dayRows.map((d) => d.id))
     await replaceTable(
@@ -523,7 +535,7 @@ export async function pushAll() {
     lastError = null
     status = 'synced'
   } catch (err) {
-    lastError = err instanceof Error ? err.message : String(err)
+    lastError = fehlerText(err)
     status = 'error'
   }
   emit()
@@ -600,7 +612,7 @@ export async function pullAll() {
     lastError = null
     status = 'synced'
   } catch (e) {
-    lastError = e instanceof Error ? e.message : String(e)
+    lastError = fehlerText(e)
     status = 'error'
   }
   emit()
@@ -715,6 +727,34 @@ export async function setPassword(password: string) {
   if (password.length < 8) throw new Error('Mindestens 8 Zeichen.')
   const { error } = await supabase.auth.updateUser({ password })
   if (error) throw new Error(authMessage(error))
+}
+
+/**
+ * Was beim Abgleich schiefging, als Satz.
+ *
+ * `String(e)` reichte nicht: PostgREST wirft **kein `Error`**, sondern ein
+ * schlichtes Objekt mit `message`, `details`, `hint` und `code` — und daraus
+ * machte `String()` genau das, was im Konto stand: `[object Object]`. Der
+ * Code kommt mit, weil ein Abgleichsfehler sonst nur auf dem Geraet sichtbar
+ * ist, auf dem er passiert; mit ihm laesst sich aus einem Foto der Grund
+ * nachschlagen.
+ */
+export function fehlerText(e: unknown): string {
+  if (e instanceof Error) return e.message
+  if (e && typeof e === 'object') {
+    const o = e as { message?: unknown; details?: unknown; hint?: unknown; code?: unknown }
+    const teile = [o.message, o.details, o.hint]
+      .filter((x): x is string => typeof x === 'string' && x.trim() !== '')
+    const code = o.code === undefined || o.code === null ? '' : String(o.code)
+    if (teile.length) {
+      const text = [...new Set(teile)].join(' — ')
+      return code ? `${text} (${code})` : text
+    }
+    // Ein Objekt ohne lesbares Feld bleibt sonst "[object Object]" — davon
+    // hat niemand etwas, und auf einem Foto schon gar nicht.
+    return code ? `Unbekannter Fehler beim Abgleich (${code}).` : 'Unbekannter Fehler beim Abgleich.'
+  }
+  return String(e)
 }
 
 /** Die Fehler von GoTrue kommen englisch und kryptisch. */
