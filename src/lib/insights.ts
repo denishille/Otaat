@@ -1,5 +1,5 @@
 import type { AppState, CheckDef, CheckValue } from './types'
-import { addDays, checkerToday } from './dates'
+import { addDays, checkerToday, fromISO } from './dates'
 import { HIDDEN_MEASURES, gebilde } from '../data/measured'
 import { activeChecks, countedValues, endKey, scoreDay, timeKey } from './scoring'
 
@@ -40,6 +40,12 @@ import { activeChecks, countedValues, endKey, scoreDay, timeKey } from './scorin
 export const MIN_DAYS = 21
 /** So viele Tage muessen fuer ein Paar gemeinsam Werte haben. */
 const MIN_PAIRS = 14
+/**
+ * Ab diesem Anteil erklaerter Schwankung wird der Wochentag abgezogen.
+ * Siehe `ohneWochentag()` — darunter kostet der Abzug mehr, als er bringt.
+ */
+const WOCHENTAG_ANTEIL = 0.1
+
 /** Unter dieser Staerke ist ein Zusammenhang zwar echt, aber belanglos. */
 const MIN_R = 0.35
 /**
@@ -61,9 +67,17 @@ const MIN_R = 0.35
  * andere gar nichts hat.
  */
 const MIN_VARY = 5
-/** Was nach der Korrektur weiter als das entfernt liegt, ist kein Hinweis
-    mehr, sondern Rauschen — und wird gar nicht erst zurueckgegeben. */
-const HINT_Q = 0.5
+/**
+ * Was nach der Korrektur weiter als das entfernt liegt, ist kein Hinweis
+ * mehr, sondern Rauschen — und wird gar nicht erst zurueckgegeben.
+ *
+ * Stand bei 0,5, und das heisst woertlich: jeder zweite dieser Hinweise ist
+ * Zufall. So einer stand dann als Karte da ("Einschlafdauer / Kaffee",
+ * q = 0,49) und war ein Muenzwurf mit Balken. Bei 0,25 ist es noch jeder
+ * vierte — fuer etwas, das ausdruecklich als "noch nicht gesichert"
+ * daruntersteht, die Grenze dessen, was man zeigen darf.
+ */
+const HINT_Q = 0.25
 /** Falscherkennungsrate: unter den gesicherten Treffern ist im Schnitt jeder
     zehnte Zufall. Fuer eine Suche ohne Vorannahme die uebliche Groesse. */
 const FDR = 0.1
@@ -94,6 +108,13 @@ export interface Feature {
   check: CheckDef
   name: string
   values: (number | null)[]
+  /**
+   * Dieselbe Reihe, nur ohne den Wochentag.
+   *
+   * Gerechnet wird darauf, angezeigt und geprueft wird auf `values`. Warum,
+   * siehe `ohneWochentag()`.
+   */
+  rest: (number | null)[]
   /**
    * Ein gemessener Wert ohne eigene Rubrik — die Mikronaehrwerte und die
    * Einordnungen aus dem Essens-Bestand. Sie werden gegen alles Eigene
@@ -172,6 +193,77 @@ function rawMinutes(v: CheckValue | undefined): number | null {
   const min = Number(m[2])
   if (h > 23 || min > 59) return null
   return h * 60 + min
+}
+
+/**
+ * Den Wochentag aus einer Reihe herausrechnen.
+ *
+ * **Versatz 7 heisst derselbe Wochentag.** Wer am Samstag unter Menschen ist
+ * und sich am Samstag mehr bewegt, bekommt daraus einen "Zusammenhang" mit
+ * sieben Tagen Versatz, der nichts weiter sagt, als dass Samstag Samstag ist.
+ * In den Daten erklaert der Wochentag allein 39 % der Schwankung von "unter
+ * Menschen" (samstags 0,90, dienstags 0,00) und 14 % der Aktivkalorien — das
+ * reicht fuer eine Karte mit r = 0,60.
+ *
+ * Der Ausgleich um den Vortag hilft dagegen nicht: er nimmt die Traegheit von
+ * einem Tag auf den naechsten, nicht einen Rhythmus von sieben.
+ *
+ * Abgezogen wird deshalb der Schnitt des jeweiligen Wochentags. Uebrig bleibt
+ * "mehr als an einem ueblichen Samstag", und nur das ist eine Aussage ueber
+ * den Tag statt ueber den Kalender. Das kostet auch echte Wochenrhythmen —
+ * aber die sind vom Kalender nicht zu trennen, und was man nicht trennen
+ * kann, soll man nicht behaupten.
+ */
+function ohneWochentag(werte: (number | null)[], dates: string[]): (number | null)[] {
+  const summe = new Array(7).fill(0)
+  const zahl = new Array(7).fill(0)
+  let gesamt = 0
+  let n = 0
+  werte.forEach((v, i) => {
+    if (v === null) return
+    const wd = fromISO(dates[i]).getDay()
+    summe[wd] += v
+    zahl[wd]++
+    gesamt += v
+    n++
+  })
+  if (n < 14) return werte
+
+  /*
+   * Nur abziehen, wo der Wochentag auch etwas erklaert.
+   *
+   * Der Abzug kostet Erkennungskraft: bei einer Reihe ohne jeden Rhythmus
+   * sind die sieben Schnitte reines Rauschen, und davon bleibt nach dem
+   * Abzug etwas im Wert stehen. Gemessen hat das den schwaechsten
+   * eingebauten Effekt von 96 auf 86 Prozent gedrueckt — zu viel fuer eine
+   * Reihe, bei der es gar nichts zu bereinigen gibt.
+   *
+   * Gerechnet wird der Anteil der Schwankung, den die Wochentage erklaeren.
+   * Bei reinem Zufall liegt der schon bei etwa sechs Prozent, allein weil
+   * sieben Schnitte aus wenigen Werten nie gleich sind; die Schranke liegt
+   * deshalb deutlich darueber. In den echten Daten reisst sie "unter
+   * Menschen" mit 39 % und die Aktivkalorien mit 14 % — und das sind genau
+   * die beiden, aus denen die Karte entstand.
+   */
+  const mittel = gesamt / n
+  let gesamtVar = 0
+  werte.forEach((v) => { if (v !== null) gesamtVar += (v - mittel) ** 2 })
+  if (gesamtVar <= 0) return werte
+  let restVar = 0
+  werte.forEach((v, i) => {
+    if (v === null) return
+    const wd = fromISO(dates[i]).getDay()
+    restVar += (v - summe[wd] / zahl[wd]) ** 2
+  })
+  if (1 - restVar / gesamtVar < WOCHENTAG_ANTEIL) return werte
+
+  return werte.map((v, i) => {
+    if (v === null) return null
+    const wd = fromISO(dates[i]).getDay()
+    // Ein Wochentag, der nur einmal vorkommt, hat keinen Schnitt, von dem
+    // sich etwas abziehen liesse — der Wert bleibt stehen.
+    return zahl[wd] > 1 ? v - summe[wd] / zahl[wd] : v
+  })
 }
 
 /** Nur Checks, mit denen sich rechnen laesst. */
@@ -383,6 +475,7 @@ function features(s: AppState, dates: string[]): Feature[] {
       check: def,
       name: def.name,
       values: values.map((v) => numeric(def, v[def.id])),
+      rest: [],
     })
 
     // Die Uhrzeiten neben dem Wert sind eigene Groessen. Gross heisst spaet.
@@ -397,6 +490,7 @@ function features(s: AppState, dates: string[]): Feature[] {
         out.push({
           id: key, check: def, name,
           values: values.map((v) => zu(v[key])),
+          rest: [],
         })
       }
     }
@@ -411,7 +505,7 @@ function features(s: AppState, dates: string[]): Feature[] {
         if (!Array.isArray(raw)) return null
         return raw.includes(opt) ? 1 : 0
       })
-      out.push({ id: `${def.id}:${opt}`, check: def, name: `${def.name}: ${opt}`, values: col })
+      out.push({ id: `${def.id}:${opt}`, check: def, name: `${def.name}: ${opt}`, values: col, rest: [] })
     }
   }
 
@@ -424,16 +518,21 @@ function features(s: AppState, dates: string[]): Feature[] {
       check: def,
       name: f.name,
       values: values.map((v) => (typeof v[f.key] === 'number' ? (v[f.key] as number) : null)),
+      rest: [],
       hidden: true,
     })
   }
 
   // Was nie schwankt, kann mit nichts zusammenhaengen.
-  return out.filter((f) => {
+  const brauchbar = out.filter((f) => {
     const seen = f.values.filter((v): v is number => v !== null)
     if (seen.length < MIN_PAIRS) return false
     return seen.some((v) => v !== seen[0])
   })
+  // Erst jetzt bereinigen, sonst rechnet man es fuer Reihen, die ohnehin
+  // rausfallen.
+  for (const f of brauchbar) f.rest = ohneWochentag(f.values, dates)
+  return brauchbar
 }
 
 /** Schnitt der `w` Tage vor `i`. null, wenn zu wenig davon erfasst ist. */
@@ -541,13 +640,21 @@ function search(feats: Feature[], span: number): Insight[] {
    * `xs` gegen `ys`, wahlweise bereinigt um `zs` (den Vortag des Ergebnisses).
    * Gerechnet wird auf Raengen, also Spearman.
    */
-  const run = (a: Feature, b: Feature, shift: Shift, xs: number[], ys: number[], zs: number[] | null) => {
+  /**
+   * `xs`/`ys`/`zs` sind **wochentagsbereinigt** und gehen in die Rechnung,
+   * `rohX`/`rohY` sind die Werte, wie sie im Tag stehen, und gehen in die
+   * Pruefungen: ob genug Abwechslung da ist und ob zwei Haken ueberhaupt
+   * auseinandergehen, entscheidet sich an Nullen und Einsen — und nach dem
+   * Abzug eines Wochentagsschnitts ist kein Wert mehr eine Null oder eine Eins.
+   */
+  const run = (a: Feature, b: Feature, shift: Shift, xs: number[], ys: number[], zs: number[] | null,
+               rohX: number[], rohY: number[]) => {
     if (xs.length < MIN_PAIRS) return
     // Ein Test, der an zwei Punkten haengt, ist kein Test. Er zaehlt deshalb
     // auch nicht fuer die Korrektur — er wird ja nicht durchgefuehrt.
-    if (!genugAbwechslung(xs) || !genugAbwechslung(ys)) return
+    if (!genugAbwechslung(rohX) || !genugAbwechslung(rohY)) return
     // Zwei Haken, die immer zusammen gesetzt werden, vergleichen sich selbst.
-    if (!genugUneinigkeit(xs, ys)) return
+    if (!genugUneinigkeit(rohX, rohY)) return
     tests++
     const rx = ranks(xs)
     const ry = ranks(ys)
@@ -587,14 +694,18 @@ function search(feats: Feature[], span: number): Insight[] {
       if (selbeArt(a, b)) continue
       const xs: number[] = []
       const ys: number[] = []
+      const rohX: number[] = []
+      const rohY: number[] = []
       for (let k = 0; k < span; k++) {
-        const x = a.values[k]
-        const y = b.values[k]
+        const x = a.rest[k]
+        const y = b.rest[k]
         if (x === null || y === null) continue
         xs.push(x)
         ys.push(y)
+        rohX.push(a.values[k] as number)
+        rohY.push(b.values[k] as number)
       }
-      run(a, b, { kind: 'same' }, xs, ys, null)
+      run(a, b, { kind: 'same' }, xs, ys, null, rohX, rohY)
     }
   }
 
@@ -609,32 +720,42 @@ function search(feats: Feature[], span: number): Insight[] {
         const xs: number[] = []
         const ys: number[] = []
         const zs: number[] = []
+        const rohX: number[] = []
+        const rohY: number[] = []
         for (let k = 0; k + lag < span; k++) {
-          const x = a.values[k]
-          const y = b.values[k + lag]
-          const z = b.values[k + lag - 1]
+          const x = a.rest[k]
+          const y = b.rest[k + lag]
+          const z = b.rest[k + lag - 1]
           if (x === null || y === null || z === null) continue
           xs.push(x)
           ys.push(y)
           zs.push(z)
+          rohX.push(a.values[k] as number)
+          rohY.push(b.values[k + lag] as number)
         }
-        run(a, b, { kind: 'lag', days: lag }, xs, ys, zs)
+        run(a, b, { kind: 'lag', days: lag }, xs, ys, zs, rohX, rohY)
       }
 
       for (const w of LOADS) {
         const xs: number[] = []
         const ys: number[] = []
         const zs: number[] = []
+        const rohX: number[] = []
+        const rohY: number[] = []
         for (let k = 1; k < span; k++) {
-          const x = load(a.values, k, w)
-          const y = b.values[k]
-          const z = b.values[k - 1]
+          const x = load(a.rest, k, w)
+          const y = b.rest[k]
+          const z = b.rest[k - 1]
           if (x === null || y === null || z === null) continue
           xs.push(x)
           ys.push(y)
           zs.push(z)
+          // Eine Last ist ein Mittelwert und nie ein Haken; fuer die Pruefung
+          // zaehlt deshalb die rohe Reihe von `a`, nicht ihr Schnitt.
+          rohX.push(load(a.values, k, w) as number)
+          rohY.push(b.values[k] as number)
         }
-        run(a, b, { kind: 'load', days: w }, xs, ys, zs)
+        run(a, b, { kind: 'load', days: w }, xs, ys, zs, rohX, rohY)
       }
     }
   }
@@ -666,8 +787,31 @@ function correct(found: Raw[], tests: number): Insight[] {
   // Gesichertes zuerst, darin das Staerkste oben. Was weit jenseits der
   // Schranke liegt, faellt ganz raus — sonst stuenden bei jedem Durchlauf ein
   // paar Zufallspaare als "Hinweis" da.
-  return out
-    .filter((i) => i.q <= HINT_Q)
+  /*
+   * Zwei Werte aus derselben Messung ergeben zweimal dieselbe Karte.
+   * "Aktivkalorien / unter Menschen" und "MET-Minuten / unter Menschen"
+   * standen untereinander, beide mit 54 Tagen und r um 0,6 — es ist eine
+   * Aussage, und sie zweimal hinzuschreiben macht sie nicht wahrer. Bleibt
+   * die staerkste je Messung, Gegenueber und Versatz.
+   */
+  const seite = (f: Raw['a']) => gebilde(f.id) ?? f.id
+  const beste = new Map<string, Insight>()
+  for (const i of out) {
+    if (i.q > HINT_Q) continue
+    const tage = 'days' in i.shift ? i.shift.days : 0
+    // Am selben Tag gibt es keine Richtung, also auch keine Reihenfolge:
+    // "Fokus / MET-Minuten" und "Schritte / Fokus" sind dieselbe Aussage und
+    // brauchen denselben Schluessel. Versetzt ist die Reihenfolge dagegen die
+    // halbe Aussage und bleibt stehen.
+    const paar = i.shift.kind === 'same'
+      ? [seite(i.a), seite(i.b)].sort().join('|')
+      : `${seite(i.a)}|${seite(i.b)}`
+    const schluessel = `${paar}|${i.shift.kind}|${tage}`
+    const da = beste.get(schluessel)
+    if (!da || Math.abs(i.r) > Math.abs(da.r)) beste.set(schluessel, i)
+  }
+
+  return [...beste.values()]
     .sort((x, y) => (x.solid === y.solid ? Math.abs(y.r) - Math.abs(x.r) : x.solid ? -1 : 1))
 }
 
