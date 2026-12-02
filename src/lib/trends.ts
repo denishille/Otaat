@@ -156,18 +156,29 @@ export function guete(r: Reihe, v: number): number {
       return Math.max(0, Math.min(1, g))
     }
   }
-  // Rang im Fenster. Bindungen zaehlen halb, sonst kaeme ein Tag, der acht
-  // weitere wie ihn hat, je nach Reihenfolge auf 0 oder auf 1.
-  const da = r.werte.filter((x): x is number => x !== null)
+  /*
+   * Ohne Ziel: die Lage in der Spanne des Fensters.
+   *
+   * Vorher stand hier der **Rang** unter den Tageswerten, und der hat so viele
+   * Stufen, wie es verschiedene Tageswerte gibt. Bei einer ganzzahligen Skala
+   * sind das acht — ein Schnitt von 5,14 und einer von 5,81 liegen zwischen
+   * denselben zwei Beobachtungen und bekamen denselben Rang, also exakt
+   * dieselbe Farbe. In der Aufteilung standen dadurch vier Balken in zwei
+   * Farben, obwohl sie 3,5 bis 6,9 auseinanderlagen.
+   *
+   * Die Spanne wird am **5. und 95. Hundertstel** genommen, nicht an Min und
+   * Max: ein einzelner Tag mit zwanzigtausend Schritten drueckte sonst alles
+   * andere in dieselbe Ecke. Genau dagegen stand der Rang hier.
+   */
+  const da = r.werte.filter((x): x is number => x !== null).sort((a, b) => a - b)
   if (da.length < 2) return 0.5
-  let kleiner = 0
-  let gleich = 0
-  for (const x of da) {
-    if (x < v) kleiner++
-    else if (x === v) gleich++
-  }
-  const rang = (kleiner + gleich / 2) / da.length
-  return inverse ? 1 - rang : rang
+  const bei = (q: number) => da[Math.min(da.length - 1, Math.max(0, Math.round(q * (da.length - 1))))]
+  let lo = bei(0.05)
+  let hi = bei(0.95)
+  if (!(hi > lo)) { lo = da[0]; hi = da[da.length - 1] }
+  if (!(hi > lo)) return 0.5
+  const lage = Math.max(0, Math.min(1, (v - lo) / (hi - lo)))
+  return inverse ? 1 - lage : lage
 }
 
 /** "7 h 43 min", "23:15", "1.720 kcal", "60 %" */

@@ -1570,6 +1570,15 @@ h2.section-title {
 }
 .dash-tag-sicht { flex: none; color: var(--ink-4); font-size: 11.5px; }
 
+/* Welche Groesse auf der rechten Achse liegt */
+.dash-achse-wahl { display: flex; margin: 0 0 12px; }
+.dash-achse-wahl > label { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.dash-achse-wahl > label > span {
+  font-family: var(--mono); font-size: 11px; letter-spacing: .13em;
+  text-transform: uppercase; color: var(--ink-3); white-space: nowrap;
+}
+.dash-achse-wahl .select { flex: 1; min-width: 0; max-width: 340px; width: auto; }
+
 /* Schieber: nur Faktoren ab einem Mindest-|r| zeigen */
 .dash-schwelle { display: flex; align-items: center; gap: 10px; margin: -4px 0 14px; }
 .dash-schwelle > span:first-child {

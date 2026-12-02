@@ -111,8 +111,21 @@ const misch = (a: RGB, b: RGB, t: number): RGB =>
   [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * t)) as RGB
 
 /** 0 = schlecht, 1 = gut. Ueber die Mitte, sonst wird aus Rot und Gruen Schlamm. */
+/*
+ * Mehr Steigung in der Mitte, die Enden bleiben, wo sie sind.
+ *
+ * Linear gemischt lagen 0,43 und 0,56 beide im selben Bernstein — eine
+ * Aufteilung mit sechs Stufen sah aus wie drei. Der Abstand zur Mitte wird
+ * deshalb mit einer Wurzel gestreckt: in der Mitte, wo die Schnitte liegen,
+ * trennen sich die Farben schneller, waehrend ganz rot und ganz gruen genau
+ * dort bleiben. Es bleibt streng monoton — ein hoeherer Wert ist nie roter.
+ */
+const KONTRAST = 1.6
+
 function ampel(f: ReturnType<typeof useFarben>, g: number): string {
-  const c = g < 0.5 ? misch(f.schlecht, f.mitte, g * 2) : misch(f.mitte, f.gut, (g - 0.5) * 2)
+  const d = Math.pow(Math.abs(2 * g - 1), 1 / KONTRAST) / 2
+  const k = g < 0.5 ? 0.5 - d : 0.5 + d
+  const c = k < 0.5 ? misch(f.schlecht, f.mitte, k * 2) : misch(f.mitte, f.gut, (k - 0.5) * 2)
   return `rgb(${c[0]},${c[1]},${c[2]})`
 }
 
@@ -138,9 +151,19 @@ interface GraphProps {
 
 function Graph({ reihen, tage, w, h, quer, farben, zeiger, setZeiger, zoom, schub, setSicht }: GraphProps) {
   const haupt = reihen[0]
+  /*
+   * Genau zwei Groessen, zwei echte Achsen: links die Haupt-KPI, rechts die
+   * Neben-KPI. Vorher lagen beliebig viele Linien darin, jede auf ihre eigene
+   * Spanne gestreckt und ohne Achse — nebeneinander sah man den Verlauf, aber
+   * nie, auf welcher Hoehe. Mit einer Achse je Seite steht an beiden Raendern,
+   * was die Linie wert ist.
+   */
+  const neben = reihen[1]
+  // Ein Haken wird als Punktreihe gezeichnet und braucht keine Achse.
+  const nebenAchse = neben && neben.param.art !== 'anteil' ? neben : null
   // Genug Platz fuer die laengste Achsenmarke ("2.255", "100 %", "10:30").
   const padL = haupt ? (quer ? 50 : 46) : 10
-  const padR = 10
+  const padR = nebenAchse ? (quer ? 50 : 46) : 10
   const padT = 10
   const padB = quer ? 24 : 22
   const x0 = padL
@@ -187,10 +210,24 @@ function Graph({ reihen, tage, w, h, quer, farben, zeiger, setZeiger, zoom, schu
     [haupt, quer, von, bis],
   )
 
+  /* Dieselbe **Zahl** an Marken wie links, damit sie auf denselben Hoehen
+     stehen wie das Raster. `wunsch` ist eine Markenzahl, keine Zahl von
+     Abstaenden — mit `length - 1` kam bei Schlaf (5 bis 9,5 h) eine Achse von
+     2:30 bis 10:00 heraus, und die Linie lag platt in der oberen Haelfte. */
+  const skalaR = useMemo(
+    () => {
+      if (!nebenAchse) return null
+      const [lo, hi] = grenzen(nebenAchse)
+      return niceTicks(lo, hi, skala ? skala.ticks.length : quer ? 5 : 4)
+    },
+    [nebenAchse, quer, von, bis, skala],
+  )
+
   const yVon = (r: Reihe) => {
     const [gLo, gHi] = grenzen(r)
-    const lo = r === haupt && skala ? skala.lo : gLo
-    const hi = r === haupt && skala ? skala.hi : gHi
+    const s = r === haupt ? skala : r === nebenAchse ? skalaR : null
+    const lo = s ? s.lo : gLo
+    const hi = s ? s.hi : gHi
     const hoch = hi - lo
     return (v: number) => (hoch <= 0 ? (y0 + y1) / 2 : y1 - ((v - lo) / hoch) * (y1 - y0))
   }
@@ -376,6 +413,15 @@ function Graph({ reihen, tage, w, h, quer, farben, zeiger, setZeiger, zoom, schu
         </g>
       ))}
 
+      {/* Rechts nur Marken, kein zweites Raster: zwei Gitter uebereinander
+          sind keins mehr. Die Farbe sagt, zu welcher Linie sie gehoeren. */}
+      {nebenAchse && skalaR && skalaR.ticks.map((v, k) => (
+        <text key={`r${k}`} x={x1 + 6} y={yVon(nebenAchse)(v) + 3.5}
+          className="graph-achse" textAnchor="start" fill={farben.neben[0]}>
+          {achsenWert(nebenAchse.param, v)}
+        </text>
+      ))}
+
       {zielY !== null && (
         <>
           <line x1={x0} y1={zielY} x2={x1} y2={zielY} className="graph-ziel" />
@@ -476,6 +522,10 @@ export function Trends() {
   const hauptId = dash?.haupt && nachId.has(dash.haupt) ? dash.haupt
     : params.find((p) => p.id === 'sleep')?.id ?? params[0]?.id
   const extraIds = (dash?.extra ?? []).filter((id) => nachId.has(id) && id !== hauptId)
+  // Steht vor `setzen()`, weil das darauf zugreift: ein `const` weiter unten
+  // haelt nur, solange niemand waehrend des Renderns schreibt.
+  const rechtsId = dash?.rechts && nachId.has(dash.rechts) && dash.rechts !== hauptId
+    ? dash.rechts : ''
 
   const daten = useMemo(() => {
     const d = fensterTage(tage)
@@ -532,7 +582,25 @@ export function Trends() {
    * r (zu wenig gemeinsame Tage) fallen ab der ersten Stufe heraus.
    */
   const sichtbar = daten.faktoren.filter((f) => schwelle === 0 || f.stark >= schwelle)
-  const linien = daten.haupt ? [daten.haupt, ...sichtbar.map((f) => f.gezeigt)] : []
+
+  /*
+   * Der Graph zeigt genau zwei Groessen, nicht die ganze Faktorenliste: links
+   * die Haupt-KPI, rechts eine ausgesuchte. Mit einundsechzig dazugelegten
+   * Werten standen zweihundertdreissig Linien im Bild, jede auf ihre eigene
+   * Spanne gestreckt — ein Teppich, kein Verlauf. Die Liste unten bleibt, sie
+   * fuettert die Aufteilung.
+   */
+  const rechtsReihe = useMemo(() => {
+    if (!rechtsId || !daten.haupt) return null
+    const r = reihe(state, nachId.get(rechtsId)!, daten.tage)
+    if (versatz === 'selber') return r
+    const werte = ausgerichtet(r, versatz)
+    const da = werte.filter((v): v is number => v !== null)
+    return { ...r, werte, n: da.length,
+      min: da.length ? Math.min(...da) : 0, max: da.length ? Math.max(...da) : 1 }
+  }, [state, rechtsId, nachId, daten.tage, daten.haupt, versatz])
+
+  const linien = daten.haupt ? [daten.haupt, ...(rechtsReihe ? [rechtsReihe] : [])] : []
 
   /**
    * Die Auswahl steht in `meta` und wird damit mitsynchronisiert — wer am
@@ -542,7 +610,7 @@ export function Trends() {
    */
   const setzen = (fn: (d: NonNullable<AppMeta['dash']>) => void) =>
     update((s) => {
-      const d = { tage, haupt: hauptId ?? '', extra: [...extraIds], versatz, schwelle }
+      const d = { tage, haupt: hauptId ?? '', extra: [...extraIds], versatz, schwelle, rechts: rechtsId }
       fn(d)
       s.meta.dash = d
     })
@@ -553,7 +621,7 @@ export function Trends() {
   useEffect(() => {
     setZeiger(null)
     setSichtRoh({ zoom: 1, schub: 0 })
-  }, [tage, hauptId, extraIds.join(','), versatz])
+  }, [tage, hauptId, extraIds.join(','), versatz, rechtsId])
 
   if (!params.length) {
     return (
@@ -660,7 +728,7 @@ export function Trends() {
       {/* Wie die Faktoren zeitlich zur Haupt-KPI stehen. Gilt fuer die
           Aufteilung unten und fuer die Nebenlinien im Graphen — sonst zeigte
           der Graph eine andere Frage als die Tabelle darunter. */}
-      {daten.faktoren.length > 0 && (
+      {(daten.faktoren.length > 0 || rechtsReihe) && (
         <div className="dash-versatz">
           {/* Nicht "Faktoren" - die stehen unten unter "Dazulegen". Hier steht,
               von wann der Faktor genommen wird. */}
@@ -674,6 +742,20 @@ export function Trends() {
           </div>
         </div>
       )}
+
+      {/* Links die Haupt-KPI, rechts genau eine zweite — mehr Linien ergeben
+          einen Teppich statt eines Verlaufs. */}
+      <div className="dash-achse-wahl">
+        <label>
+          <span>Rechte Achse</span>
+          <select className="select" value={rechtsId}
+            onChange={(e) => setzen((d) => { d.rechts = e.target.value })}>
+            <option value="">keine</option>
+            {params.filter((p) => p.id !== hauptId)
+              .map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+      </div>
 
       {/*
         * Der Schieber duennt aus, statt zu sortieren: bei sechzig dazugelegten
@@ -720,7 +802,7 @@ export function Trends() {
 
       <div className="dash-hinweis">
         {isTouch
-          ? 'Zwei Finger zoomen, einer schiebt, Tippen wählt einen Tag. Quer gehalten füllt der Graph das Bild.'
+          ? 'Links die Haupt-KPI, rechts die Neben-KPI. Zwei Finger zoomen, einer schiebt, Tippen wählt einen Tag. Quer gehalten füllt der Graph das Bild.'
           : 'Mausrad zoomt, Ziehen schiebt, Klick wählt einen Tag.'}
       </div>
 
@@ -779,7 +861,7 @@ export function Trends() {
 
       <div className="dash-waehler">
         <div className="grid-head">
-          <span className="grid-count">Dazulegen</span>
+          <span className="grid-count">Faktoren für die Aufteilung</span>
           {/* Alles auf einmal: zum Suchen klickt niemand sechzig Kacheln
               einzeln an. Ausgeduennt wird danach mit dem Schieber. */}
           <div className="dash-alle">

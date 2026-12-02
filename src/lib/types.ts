@@ -213,6 +213,8 @@ export interface AppState {
        * Aufteilung. 0 heisst alle. Ansichtssache wie `versatz`.
        */
       schwelle?: number
+      /** Die Groesse auf der **rechten** Achse des Graphen. Leer heisst keine. */
+      rechts?: string
     }
   }
 }
