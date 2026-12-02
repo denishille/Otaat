@@ -59,7 +59,16 @@ export const OURA_HIDDEN: OuraField[] = [
   { key: 'oura_awake',       name: 'Wach in der Nacht', unit: 'min', gruppe: 'nacht' },
   { key: 'oura_latency',     name: 'Einschlafdauer', unit: 'min', gruppe: 'nacht' },
   { key: 'oura_active_kcal', name: 'Aktivkalorien', unit: 'kcal', gruppe: 'bewegung' },
-  { key: 'oura_met',         name: 'MET-Minuten', gruppe: 'bewegung' },
+  /*
+   * Ouras Feld heisst `average_met_minutes`, enthaelt aber **keine Minuten**:
+   * es ist der mittlere MET-Wert ueber den Tag. An Denis' 96 Tagen liegt er
+   * zwischen 0,91 und 2,06 bei einem Schnitt von 1,47 — ein Tag mit
+   * MET-Minuten laege im dreistelligen Bereich. Oura typisiert es auch als
+   * Kommazahl, waehrend `low/medium/high_activity_met_minutes` ganze Zahlen
+   * sind; das sind die echten MET-Minuten. Hiess hier bis Dezember
+   * "MET-Minuten" und war damit schlicht falsch beschriftet.
+   */
+  { key: 'oura_met',         name: 'Ø MET',       gruppe: 'bewegung' },
 ]
 
 export const OURA_HIDDEN_KEYS = new Set(OURA_HIDDEN.map((f) => f.key))
