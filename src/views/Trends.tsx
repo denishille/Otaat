@@ -458,8 +458,8 @@ export function Trends() {
 
   const dash = state.meta.dash
   const tage = dash?.tage ?? 90
-  const versatz = (VERSATZ_WAHL.some((v) => v.wert === dash?.versatz)
-    ? dash!.versatz : 0) as Versatz
+  const versatz: Versatz = VERSATZ_WAHL.some((v) => v.wert === dash?.versatz)
+    ? (dash!.versatz as Versatz) : 'selber'
   const [zeiger, setZeiger] = useState<number | null>(null)
   // Der Ausschnitt ist Ansichtssache und gehoert nicht in den Bestand: beim
   // naechsten Oeffnen will man wieder das Ganze sehen, nicht den Dienstag.
@@ -487,7 +487,7 @@ export function Trends() {
      * Streckung im Bild nicht mehr.
      */
     const gezeigt = reihen.map((r, k) => {
-      if (k === 0 || versatz === 0) return r
+      if (k === 0 || versatz === 'selber') return r
       const werte = ausgerichtet(r, versatz)
       const da = werte.filter((v): v is number => v !== null)
       return { ...r, werte, n: da.length,
@@ -675,7 +675,7 @@ export function Trends() {
           {stufen.map((g) => (
             <div key={g.param.id} className="dash-stufe">
               <div className="dash-gruppe-titel">
-                nach {g.param.name} {versatz !== 0 && versatzText.lang}{' '}
+                nach {g.param.name} {versatz !== 'selber' && versatzText.lang}{' '}
                 {g.verzug && (
                   <span className="dash-verzug">
                     r = {g.verzug.r.toFixed(2)} · {g.verzug.n} T

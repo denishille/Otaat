@@ -184,7 +184,12 @@ export function zeigeWert(p: Param, v: number | null): string {
     case 'anteil':
       return v >= 0.5 ? 'ja' : 'nein'
     default: {
-      const z = Math.abs(v) >= 100 ? Math.round(v).toLocaleString('de-DE') : String(Math.round(v * 10) / 10)
+      // Immer de-DE: mit String() stand "2.2 Tassen" da, und der Punkt ist hier
+      // der Tausendertrenner - direkt neben "10.000 Schritte" liest sich das
+      // als zweitausendzweihundert.
+      const z = Math.abs(v) >= 100
+        ? Math.round(v).toLocaleString('de-DE')
+        : v.toLocaleString('de-DE', { maximumFractionDigits: 1 })
       return p.unit ? `${z} ${p.unit}` : z
     }
   }
@@ -272,24 +277,33 @@ export interface Stufe {
 /**
  * Wie die Nebengroesse zeitlich zur Haupt-KPI steht.
  *
- *   0  — selber Tag
- *   1..3 — so viele Tage davor
- *   -3 / -7 — der Schnitt der letzten drei bzw. sieben Tage davor
+ * **Benannte Schluessel, keine Zahl.** Vorher stand hier ein Versatz in Tagen,
+ * negativ fuer einen Zeitraum — und damit war der Folgetag nicht schreibbar:
+ * `-1` haette zugleich "Ø 1 Tag" geheissen. Die Richtung ist keine Groesse auf
+ * derselben Achse wie die Fensterbreite, also bekommt sie einen eigenen Namen.
  *
- * Negativ heisst Zeitraum statt Tag: nicht "was war am Dienstag", sondern
- * "wie war die Woche davor". Zwei Fragen, die selten dieselbe Antwort haben —
- * ein Glas Wein von gestern ist etwas anderes als eine Woche mit Wein.
+ * `tage` ist die Fensterbreite eines Schnitts, `richtung` der Tagesversatz:
+ * +1 heisst, der Faktor kommt vom Tag **davor**, -1 vom Tag **danach**.
  */
-export type Versatz = 0 | 1 | 2 | 3 | -3 | -7
+export type Versatz = 'folge' | 'selber' | 'vor' | 'schnitt3' | 'woche' | 'zwei-wochen'
 
-export const VERSATZ_WAHL: { wert: Versatz; kurz: string; lang: string }[] = [
-  { wert: 0, kurz: 'selber Tag', lang: 'am selben Tag' },
-  { wert: 1, kurz: 'Vortag', lang: 'am Tag davor' },
-  { wert: 2, kurz: '2 Tage', lang: '2 Tage davor' },
-  { wert: 3, kurz: '3 Tage', lang: '3 Tage davor' },
-  { wert: -3, kurz: 'Ø 3 Tage', lang: 'im Schnitt der 3 Tage davor' },
-  { wert: -7, kurz: 'Ø Woche', lang: 'im Schnitt der Woche davor' },
+export const VERSATZ_WAHL: {
+  wert: Versatz; kurz: string; lang: string; richtung: number; tage: number
+}[] = [
+  { wert: 'folge', kurz: 'Folgetag', lang: 'am Tag danach', richtung: -1, tage: 1 },
+  { wert: 'selber', kurz: 'selber Tag', lang: 'am selben Tag', richtung: 0, tage: 1 },
+  { wert: 'vor', kurz: 'Vortag', lang: 'am Tag davor', richtung: 1, tage: 1 },
+  { wert: 'schnitt3', kurz: 'Ø 3 Tage', lang: 'im Schnitt der 3 Tage davor', richtung: 1, tage: 3 },
+  { wert: 'woche', kurz: 'Ø Woche', lang: 'im Schnitt der Woche davor', richtung: 1, tage: 7 },
+  { wert: 'zwei-wochen', kurz: 'Ø 2 Wochen', lang: 'im Schnitt der 2 Wochen davor', richtung: 1, tage: 14 },
 ]
+
+const WAHL = new Map(VERSATZ_WAHL.map((v) => [v.wert, v]))
+
+/** Ein Zeitraum-Schnitt statt eines einzelnen Tages. */
+export function istSchnitt(versatz: Versatz): boolean {
+  return (WAHL.get(versatz)?.tage ?? 1) > 1
+}
 
 /**
  * Die Nebenreihe so ausgerichtet, dass sie auf denselben Tagen liegt wie die
@@ -299,19 +313,18 @@ export const VERSATZ_WAHL: { wert: Versatz; kurz: string; lang: string }[] = [
  * Schnitt eine Behauptung ueber Tage, die gar nicht erfasst sind.
  */
 export function ausgerichtet(neben: Reihe, versatz: Versatz): (number | null)[] {
-  if (versatz === 0) return neben.werte
-  if (versatz > 0) {
-    return neben.werte.map((_, i) => (i - versatz >= 0 ? neben.werte[i - versatz] : null))
-  }
-  const fenster = -versatz
+  const v = WAHL.get(versatz)
+  if (!v || (v.richtung === 0 && v.tage === 1)) return neben.werte
+  const hol = (i: number) => (i >= 0 && i < neben.werte.length ? neben.werte[i] : null)
+  if (v.tage === 1) return neben.werte.map((_, i) => hol(i - v.richtung))
   return neben.werte.map((_, i) => {
     let summe = 0
     let n = 0
-    for (let k = i - fenster; k < i; k++) {
-      const v = k >= 0 ? neben.werte[k] : null
-      if (v !== null) { summe += v; n++ }
+    for (let k = i - v.tage; k < i; k++) {
+      const w = hol(k)
+      if (w !== null) { summe += w; n++ }
     }
-    return n >= Math.ceil(fenster / 2) ? summe / n : null
+    return n >= Math.ceil(v.tage / 2) ? summe / n : null
   })
 }
 
@@ -339,7 +352,7 @@ export function verzug(haupt: Reihe, neben: Reihe, versatz: Versatz): { r: numbe
   return r === null ? null : { r, n: xs.length }
 }
 
-export function auspraegung(haupt: Reihe, neben: Reihe, versatz: Versatz = 0): Stufe[] {
+export function auspraegung(haupt: Reihe, neben: Reihe, versatz: Versatz = 'selber'): Stufe[] {
   const aus = ausgerichtet(neben, versatz)
   const paare: { x: number; y: number }[] = []
   aus.forEach((x, i) => {
@@ -350,28 +363,46 @@ export function auspraegung(haupt: Reihe, neben: Reihe, versatz: Versatz = 0): S
   if (paare.length < 4) return []
 
   const koerbe = new Map<number, { summe: number; n: number }>()
+  const schnitt = istSchnitt(versatz)
   // Der Schnitt eines Zeitraums ist kein Haken mehr: aus "Sauna ja/nein" wird
   // "an zwei von sieben Tagen". Dann braucht es Stufen statt zwei Zeilen.
-  const flagge = neben.param.art === 'anteil' && versatz >= 0
-  // Bei Zahlen: Stufen auf runden Schritten, etwa fuenf Stueck. Bei Haken
-  // gibt es nur ja und nein.
-  const schritt = flagge ? 1 : stufenSchritt(neben.min, neben.max)
+  const flagge = neben.param.art === 'anteil' && !schnitt
+  /*
+   * Die Stufenbreite kommt aus der **ausgerichteten** Reihe, nicht aus der
+   * rohen. Mit `neben.min/max` stand sie auf der Spanne der Einzeltage: bei
+   * Alkohol 0 bis 8 Glaeser, also Schritt 2 — ein Zweiwochenschnitt liegt
+   * aber zwischen 0 und 0,7 und fiel damit vollstaendig in einen Korb. Die
+   * Tabelle war schlicht leer, und bei "Ø Woche" stand ein Schnitt von 1,29
+   * als "2 Glaeser" da.
+   */
+  const xs = paare.map((p) => p.x)
+  const schritt = flagge ? 1 : stufenSchritt(Math.min(...xs), Math.max(...xs))
   for (const p of paare) {
-    const k = flagge ? (p.x >= 0.5 ? 1 : 0) : Math.round(p.x / schritt) * schritt
+    // Schluessel als ganze Vielfache, sonst trennt die Gleitkommarechnung
+    // 0,30000000000000004 von 0,3 in zwei Koerbe.
+    const k = flagge ? (p.x >= 0.5 ? 1 : 0) : Math.round(p.x / schritt)
     const e = koerbe.get(k) ?? { summe: 0, n: 0 }
     e.summe += p.y
     e.n++
     koerbe.set(k, e)
   }
 
+  /*
+   * Ein gemittelter Haken ist ein Anteil, keine Antwort: eine Woche mit drei
+   * Abenden unter Menschen ist weder "ja" noch "nein". Deshalb steht dort der
+   * Anteil in Prozent und nicht das Wort.
+   */
+  const label = (k: number): string => {
+    if (flagge) return k ? 'ja' : 'nein'
+    const wert = k * schritt
+    if (schnitt && neben.param.art === 'anteil') return `${Math.round(wert * 100)} %`
+    return zeigeWert(neben.param, wert)
+  }
+
   return [...koerbe.entries()]
     .filter(([, e]) => e.n >= MIN_STUFE)
     .sort((a, b) => a[0] - b[0])
-    .map(([k, e]) => ({
-      label: flagge ? (k ? 'ja' : 'nein') : zeigeWert(neben.param, k),
-      n: e.n,
-      schnitt: e.summe / e.n,
-    }))
+    .map(([k, e]) => ({ label: label(k), n: e.n, schnitt: e.summe / e.n }))
 }
 
 /** Eine runde Stufenbreite, die die Spanne in etwa fuenf Teile legt. */

@@ -201,8 +201,13 @@ export interface AppState {
       haupt: string
       extra: ID[]
       tage: number
-      /** Wie die Nebengroessen zeitlich zur Haupt-KPI stehen. Siehe `Versatz`. */
-      versatz?: number
+      /**
+       * Wie die Nebengroessen zeitlich zur Haupt-KPI stehen. Siehe `Versatz`.
+       * `unknown`, weil hier bis Dezember eine Zahl stand; die View nimmt nur
+       * an, was in `VERSATZ_WAHL` steht, alles andere faellt auf den selben
+       * Tag zurueck. Das ist eine Ansichtseinstellung, keine Migration wert.
+       */
+      versatz?: unknown
     }
   }
 }
