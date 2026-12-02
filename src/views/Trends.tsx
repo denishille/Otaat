@@ -425,7 +425,9 @@ function Graph({ reihen, tage, w, h, quer, farben, zeiger, setZeiger, zoom, schu
       {zielY !== null && (
         <>
           <line x1={x0} y1={zielY} x2={x1} y2={zielY} className="graph-ziel" />
-          <text x={x1 - 2} y={zielY - 4} className="graph-zieltext" textAnchor="end">Ziel</text>
+          {/* Links, nicht rechts: seit es dort eine zweite Achse gibt, stand
+              "Ziel" direkt neben deren Marke und las sich als ein Wort. */}
+          <text x={x0 + 3} y={zielY - 4} className="graph-zieltext" textAnchor="start">Ziel</text>
         </>
       )}
 
@@ -739,7 +741,7 @@ export function Trends() {
               .map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </label>
-        <div className="dash-zeile">
+        <div className="dash-zeile dash-zeile--chips">
           <span>Zeitraum</span>
           <div className="dash-chips">
             {FENSTER.map((f) => (
@@ -790,7 +792,7 @@ export function Trends() {
         */}
       {daten.faktoren.length > 0 && (
         <div className="dash-unten">
-          <div className="dash-zeile">
+          <div className="dash-zeile dash-zeile--chips">
             <span>Zeitraum</span>
             <div className="dash-chips">
               {FENSTER.map((f) => (
@@ -801,7 +803,7 @@ export function Trends() {
           </div>
           {/* Nicht "Faktoren" - die stehen im Waehler darunter. Hier steht,
               von wann der Faktor genommen wird. */}
-          <div className="dash-zeile">
+          <div className="dash-zeile dash-zeile--chips">
             <span>Wann</span>
             <div className="dash-chips">
               {VERSATZ_WAHL.map((v) => (

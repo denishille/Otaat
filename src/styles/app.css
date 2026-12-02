@@ -1474,21 +1474,36 @@ h2.section-title {
    Getrennt wird mit dem Kopf, den die App ohnehin kennt (`grid-head`, mono
    und Linie darunter) plus Luft dazwischen - keine zweite Rahmenform, nur
    damit etwas getrennt aussieht. */
-.dash-block + .dash-block { margin-top: 34px; }
+.dash-block + .dash-block { margin-top: 40px; }
+/* Luft zwischen Ueberschrift und dem, was sie betrifft. 14 px standen da,
+   und die Zeile klebte an der Linie darunter. */
+.dash-block > .grid-head { margin-bottom: 20px; }
 /* `grid-head` zieht sich mit -14px nach oben an die Ueberschrift darueber;
    hier steht nichts darueber, also bleibt der Abstand stehen. */
 .dash-block > .grid-head { margin-top: 0; }
 
 /* Haupt-KPI, Neben-KPI, Zeitraum — untereinander, eine Beschriftungsspalte.
-   Die feste Spaltenbreite haelt die drei Felder buendig; ohne sie fing jede
-   Zeile woanders an, weil "Zeitraum" kuerzer ist als "Haupt-KPI". */
-.dash-oben { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
-.dash-zeile { display: flex; align-items: center; gap: 10px; min-width: 0; }
+   **Die Spalte ist in Pixeln gesetzt, nicht in `ch`.** Mit `9.5ch` war sie
+   63 px breit, "Neben-KPI" braucht aber 77 und lief ueber: die Beschriftung
+   stiess ans Feld, und der Abstand dazwischen war weg. Gemessen, nicht
+   geschaetzt — `--dash-label` liegt ueber der breitesten Beschriftung. */
+:root { --dash-label: 88px; }
+.dash-oben { display: flex; flex-direction: column; gap: 14px; margin-bottom: 20px; }
+/*
+ * **Oben ausgerichtet, nicht mittig.** Bricht der Inhalt auf zwei Zeilen um
+ * (sechs Wann-Knoepfe auf 390 px), zentrierte `center` die Beschriftung gegen
+ * beide Zeilen — "WANN" stand damit 18 px zu tief, neben dem Zwischenraum.
+ * Die Beschriftung bekommt stattdessen die Hoehe der **ersten** Inhaltszeile
+ * als `line-height` und sitzt darin mittig: 43 px neben einem Feld, 28 px
+ * neben einem Knopf. Beides im Browser gemessen.
+ */
+.dash-zeile { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
 .dash-zeile > span {
   font-family: var(--mono); font-size: 11px; letter-spacing: .13em;
   text-transform: uppercase; color: var(--ink-3); white-space: nowrap;
-  flex: none; width: 9.5ch;
+  flex: none; width: var(--dash-label); line-height: 43px;
 }
+.dash-zeile--chips > span { line-height: 28px; }
 .dash-zeile .select { flex: 1; min-width: 0; max-width: 340px; width: auto; }
 .dash-zeile .dash-chips { flex: 1; min-width: 0; }
 /* Ein <select> mit width:auto nimmt die Breite seiner laengsten Option - bei
@@ -1531,7 +1546,7 @@ h2.section-title {
   font-family: var(--mono); font-size: 10.5px; letter-spacing: .13em;
   text-transform: uppercase; color: var(--ink-4); margin-bottom: 8px;
 }
-.dash-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.dash-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .dash-chips .chip[disabled] { opacity: 1; cursor: default; }
 
 /* Quer gehalten: der Graph bekommt das ganze Bild. Fest ueber allem, damit
@@ -1564,9 +1579,21 @@ h2.section-title {
 .dash-stufen { margin-top: 28px; }
 .dash-stufe { margin-top: 16px; }
 .dash-tab { width: 100%; border-collapse: collapse; }
+/*
+ * Die Stufenspalte ist so breit wie die Beschriftungsspalte darueber, damit
+ * **alle Balken an derselben Stelle beginnen** - und zwar an derselben, an der
+ * auch die Felder und Knopfreihen anfangen. Mit `width: 1%` wuchs sie je
+ * Tabelle mit ihrem laengsten Wort: bei "0 Glaeser" fingen die Balken 207 px
+ * von links an, bei "1" schon bei 113, und untereinander sah das aus wie ein
+ * Setzfehler. Ein laengerer Wert schiebt seinen Balken weiterhin nach rechts,
+ * das ist seltener als der Normalfall und besser als Abschneiden.
+ */
 .dash-tab th {
   text-align: left; font-weight: 500; font-size: 13px; color: var(--ink-2);
-  font-family: var(--mono); white-space: nowrap; padding: 4px 10px 4px 0; width: 1%;
+  font-family: var(--mono); white-space: nowrap;
+  /* `border-box` rechnet das Padding in die Breite hinein, deshalb die 14 px
+     dazu - sonst begannen die Balken bei 104 und die Felder bei 118. */
+  padding: 4px 14px 4px 0; width: calc(var(--dash-label) + 14px);
 }
 .dash-tab-balken { width: auto; padding: 4px 0; }
 .dash-tab-balken > i { display: block; height: 8px; border-radius: 4px; }
@@ -1581,19 +1608,23 @@ h2.section-title {
 .dash-tag-sicht { flex: none; color: var(--ink-4); font-size: 11.5px; }
 
 /* Schieber: nur Faktoren ab einem Mindest-|r| zeigen */
-.dash-schwelle { display: flex; align-items: center; gap: 10px; margin: -2px 0 18px; }
+.dash-schwelle { display: flex; align-items: center; gap: 14px; margin: 0 0 22px; }
 .dash-schwelle > span:first-child {
   font-family: var(--mono); font-size: 11px; letter-spacing: .13em;
   text-transform: uppercase; color: var(--ink-3); white-space: nowrap;
-  display: flex; flex-direction: column; line-height: 1.3;
-  flex: none; width: 9.5ch;
+  display: flex; flex-direction: column; line-height: 1.35;
+  flex: none; width: var(--dash-label);
 }
-/* Ein Wort, was r ueberhaupt ist - darunter, damit die Zeile nicht waechst. */
+/* Ein Wort, was r ueberhaupt ist - darunter, damit die Zeile nicht waechst.
+   Ohne Sperrung, sonst passt "Gleichlauf" nicht in die Spalte. */
 .dash-schwelle > span:first-child > i {
-  font-style: normal; font-size: 9.5px; letter-spacing: .08em; color: var(--ink-4);
+  font-style: normal; font-size: 9.5px; letter-spacing: 0; color: var(--ink-4);
 }
 .dash-schwelle input[type="range"] {
   flex: 1; min-width: 0; accent-color: var(--accent); height: 22px;
+  /* Der Browser gibt einem Range von sich aus 2 px Rand - damit begann der
+     Schieber bei 120 und die Felder darueber bei 118. */
+  margin: 0;
 }
 .dash-schwelle-wert {
   font-family: var(--mono); font-size: 11.5px; color: var(--ink-3);
@@ -1605,7 +1636,7 @@ h2.section-title {
 /* Zeitraum und Wann gehoeren zur Aufteilung und stehen deshalb unter dem
    Hinweistext zum Graphen, nicht mehr ueber dem Bild. Dieselbe Zeilenform wie
    oben, damit die Beschriftungen beider Bloecke in einer Flucht stehen. */
-.dash-unten { display: flex; flex-direction: column; gap: 8px; margin: 20px 0 14px; }
+.dash-unten { display: flex; flex-direction: column; gap: 14px; margin: 0 0 18px; }
 /* Eigene Zeile: nebenan brach "... DER WOCHE DAVOR r =" mitten im r um. */
 .dash-verzug {
   display: block; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0;
