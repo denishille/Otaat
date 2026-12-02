@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore, update } from '../lib/store'
-import { achsenWert, ausgerichtet, auspraegung, availableParams, fensterTage, guete, niceTicks, reihe, verzug, VERSATZ_WAHL, zeigeSchnitt, zeigeWert, type Param, type Reihe, type Versatz } from '../lib/trends'
+import { achsenWert, auspraegung, availableParams, fensterTage, guete, niceTicks, reihe, verzug, VERSATZ_WAHL, zeigeSchnitt, zeigeWert, type Param, type Reihe, type Versatz } from '../lib/trends'
 import { resolvedTheme } from '../lib/store'
 import { fromISO } from '../lib/dates'
 import { isTouch } from '../lib/device'
@@ -532,21 +532,6 @@ export function Trends() {
     const ids = [hauptId, ...extraIds].filter(Boolean) as string[]
     const reihen = ids.map((id) => reihe(state, nachId.get(id)!, d))
     /*
-     * Die Nebenlinien werden im Graphen genauso ausgerichtet wie in der
-     * Tabelle. Wer "Vortag" waehlt, will sehen, wie der Faktor von gestern
-     * neben dem heutigen Wert liegt — eine Linie, die daneben unverschoben
-     * steht, beantwortet eine andere Frage als die Zahlen darunter.
-     * Min und Max bleiben die der verschobenen Reihe, sonst stimmte die
-     * Streckung im Bild nicht mehr.
-     */
-    const gezeigt = reihen.map((r, k) => {
-      if (k === 0 || versatz === 'selber') return r
-      const werte = ausgerichtet(r, versatz)
-      const da = werte.filter((v): v is number => v !== null)
-      return { ...r, werte, n: da.length,
-        min: da.length ? Math.min(...da) : 0, max: da.length ? Math.max(...da) : 1 }
-    })
-    /*
      * Jeder Faktor traegt sein eigenes r, und die Liste ist danach sortiert.
      * Mit sechzig dazugelegten Groessen ist die Reihenfolge der Auswahl keine
      * Ordnung mehr — man sucht die staerksten, nicht die zuerst getippten.
@@ -566,10 +551,10 @@ export function Trends() {
      * stehen deshalb hinten.
      */
     const faktoren = reihen.slice(1)
-      .map((r, k) => {
+      .map((r) => {
         const v = haupt ? verzug(haupt, r, versatz) : null
         const duenn = (v?.n ?? 0) < MIN_DAYS
-        return { reihe: r, gezeigt: gezeigt[k + 1], v, duenn, stark: duenn ? 0 : Math.abs(v!.r) }
+        return { reihe: r, v, duenn, stark: duenn ? 0 : Math.abs(v!.r) }
       })
       .sort((a, b) => b.stark - a.stark)
     return { tage: d, haupt, faktoren }
@@ -590,15 +575,18 @@ export function Trends() {
    * Spanne gestreckt — ein Teppich, kein Verlauf. Die Liste unten bleibt, sie
    * fuettert die Aufteilung.
    */
-  const rechtsReihe = useMemo(() => {
-    if (!rechtsId || !daten.haupt) return null
-    const r = reihe(state, nachId.get(rechtsId)!, daten.tage)
-    if (versatz === 'selber') return r
-    const werte = ausgerichtet(r, versatz)
-    const da = werte.filter((v): v is number => v !== null)
-    return { ...r, werte, n: da.length,
-      min: da.length ? Math.min(...da) : 0, max: da.length ? Math.max(...da) : 1 }
-  }, [state, rechtsId, nachId, daten.tage, daten.haupt, versatz])
+  /*
+   * **Ohne Versatz.** Die Linie zeigt die Tage, wie sie sind; "Wann" steht
+   * unter dem Graphen und gehoert zur Liste darunter. Eine Weile wurde auch
+   * die rechte Linie mitverschoben - dann sass der Knopf ueber etwas, das er
+   * heimlich mitbewegte, und man sah im Bild nicht, dass die Tage nicht mehr
+   * untereinander standen. Einen Verzug sieht man am Verlauf ohnehin; die
+   * Zahl dazu steht in der Aufteilung.
+   */
+  const rechtsReihe = useMemo(
+    () => (rechtsId && daten.haupt ? reihe(state, nachId.get(rechtsId)!, daten.tage) : null),
+    [state, rechtsId, nachId, daten.tage, daten.haupt],
+  )
 
   const linien = daten.haupt ? [daten.haupt, ...(rechtsReihe ? [rechtsReihe] : [])] : []
 
@@ -725,29 +713,11 @@ export function Trends() {
         </div>
       </div>
 
-      {/* Wie die Faktoren zeitlich zur Haupt-KPI stehen. Gilt fuer die
-          Aufteilung unten und fuer die Nebenlinien im Graphen — sonst zeigte
-          der Graph eine andere Frage als die Tabelle darunter. */}
-      {(daten.faktoren.length > 0 || rechtsReihe) && (
-        <div className="dash-versatz">
-          {/* Nicht "Faktoren" - die stehen unten unter "Dazulegen". Hier steht,
-              von wann der Faktor genommen wird. */}
-          <span>Wann</span>
-          <div className="dash-chips">
-            {VERSATZ_WAHL.map((v) => (
-              <button key={v.wert}
-                className={'chip chip--btn' + (v.wert === versatz ? ' chip--on' : ' chip--line')}
-                onClick={() => setzen((d) => { d.versatz = v.wert })}>{v.kurz}</button>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* Links die Haupt-KPI, rechts genau eine zweite — mehr Linien ergeben
           einen Teppich statt eines Verlaufs. */}
       <div className="dash-achse-wahl">
         <label>
-          <span>Rechte Achse</span>
+          <span>Neben-KPI</span>
           <select className="select" value={rechtsId}
             onChange={(e) => setzen((d) => { d.rechts = e.target.value })}>
             <option value="">keine</option>
@@ -756,24 +726,6 @@ export function Trends() {
           </select>
         </label>
       </div>
-
-      {/*
-        * Der Schieber duennt aus, statt zu sortieren: bei sechzig dazugelegten
-        * Groessen ist eine Liste nach Auswahlreihenfolge keine Hilfe. Er gilt
-        * fuer den Graphen und die Aufteilung zugleich.
-        */}
-      {daten.faktoren.length > 1 && (
-        <div className="dash-schwelle">
-          <span>Ab |r|</span>
-          <input type="range" min={0} max={0.8} step={0.05} value={schwelle}
-            aria-label="Nur Faktoren ab diesem Zusammenhang zeigen"
-            onChange={(e) => setzen((d) => { d.schwelle = Number(e.target.value) })} />
-          <span className="dash-schwelle-wert">
-            {schwelle === 0 ? 'alle' : schwelle.toLocaleString('de-DE', { minimumFractionDigits: 2 })}
-            {' · '}{sichtbar.length} von {daten.faktoren.length}
-          </span>
-        </div>
-      )}
 
       <div className="dash-karte">
         {/* Links der gegriffene Tag, rechts der Ausschnitt. Beides zugleich,
@@ -805,6 +757,41 @@ export function Trends() {
           ? 'Links die Haupt-KPI, rechts die Neben-KPI. Zwei Finger zoomen, einer schiebt, Tippen wählt einen Tag. Quer gehalten füllt der Graph das Bild.'
           : 'Mausrad zoomt, Ziehen schiebt, Klick wählt einen Tag.'}
       </div>
+
+      {/*
+        * "Wann" und der Schieber stehen **unter** dem Graphen, weil sie zur
+        * Liste darunter gehoeren und nicht zur Linie. Oben waren sie
+        * Bedienelemente ueber etwas, das sie gar nicht betreffen.
+        */}
+      {daten.faktoren.length > 0 && (
+        <div className="dash-versatz">
+          {/* Nicht "Faktoren" - die stehen unten im Waehler. Hier steht,
+              von wann der Faktor genommen wird. */}
+          <span>Wann</span>
+          <div className="dash-chips">
+            {VERSATZ_WAHL.map((v) => (
+              <button key={v.wert}
+                className={'chip chip--btn' + (v.wert === versatz ? ' chip--on' : ' chip--line')}
+                onClick={() => setzen((d) => { d.versatz = v.wert })}>{v.kurz}</button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Der Schieber duennt aus, statt zu sortieren: bei sechzig dazugelegten
+          Groessen ist eine Liste nach Auswahlreihenfolge keine Hilfe. */}
+      {daten.faktoren.length > 1 && (
+        <div className="dash-schwelle">
+          <span>Ab |r|<i>Gleichlauf</i></span>
+          <input type="range" min={0} max={0.8} step={0.05} value={schwelle}
+            aria-label="Nur Faktoren ab diesem Gleichlauf zeigen"
+            onChange={(e) => setzen((d) => { d.schwelle = Number(e.target.value) })} />
+          <span className="dash-schwelle-wert">
+            {schwelle === 0 ? 'alle' : schwelle.toLocaleString('de-DE', { minimumFractionDigits: 2 })}
+            {' · '}{sichtbar.length} von {daten.faktoren.length}
+          </span>
+        </div>
+      )}
 
       {stufen.length > 0 && (
         <div className="dash-stufen">
