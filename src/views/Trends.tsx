@@ -708,6 +708,15 @@ export function Trends() {
         </div>
       </div>
 
+      {/* Zwei Bereiche unter einem Dach: oben der Verlauf, unten die
+          Aufteilung. Jeder mit eigenem Kopf und eigener Zeitauswahl — vorher
+          lief beides ohne Grenze ineinander und man sah nicht, welcher
+          Zeitraum zu welchem Teil gehoert. */}
+      <div className="dash-block">
+      <div className="grid-head">
+        <span className="grid-count">Verlauf</span>
+      </div>
+
       {/* Alles, was den Graphen betrifft, untereinander: links, rechts, wie
           weit. Die Zeitauswahl der Aufteilung steht unten bei ihr. */}
       <div className="dash-oben">
@@ -765,11 +774,13 @@ export function Trends() {
         </div>
         {legende}
       </div>
+      </div>
 
-      <div className="dash-hinweis">
-        {isTouch
-          ? 'Links die Haupt-KPI, rechts die Neben-KPI. Zwei Finger zoomen, einer schiebt, Tippen wählt einen Tag. Quer gehalten füllt der Graph das Bild.'
-          : 'Mausrad zoomt, Ziehen schiebt, Klick wählt einen Tag.'}
+      <div className="dash-block">
+      <div className="grid-head">
+        <span className="grid-count">
+          {daten.haupt ? `${daten.haupt.param.name} aufgeteilt` : 'Aufteilung'}
+        </span>
       </div>
 
       {/*
@@ -820,9 +831,6 @@ export function Trends() {
 
       {stufen.length > 0 && (
         <div className="dash-stufen">
-          <div className="grid-head">
-            <span className="grid-count">{daten.haupt!.param.name} aufgeteilt</span>
-          </div>
           {stufen.map((g) => (
             <div key={g.param.id} className="dash-stufe">
               <div className="dash-gruppe-titel">
@@ -862,12 +870,6 @@ export function Trends() {
               </table>
             </div>
           ))}
-          <div className="dash-hinweis">
-            Durchschnitt der {daten.haupt!.param.name} an Tagen, an denen beides erfasst ist —
-            der Faktor jeweils {versatzText.lang}. Eine Aufteilung, keine Ursache. Das <i>r</i> gilt
-            für genau dieses Paar und diesen Versatz; anders als bei „Was zusammenhängt" ist hier
-            nichts gesucht, sondern ausgewählt.
-          </div>
         </div>
       )}
 
@@ -905,6 +907,7 @@ export function Trends() {
             </div>
           </div>
         ))}
+      </div>
       </div>
     </>
   )

@@ -1470,6 +1470,15 @@ h2.section-title {
 
 .dash-leer { color: var(--ink-3); max-width: 46ch; line-height: 1.55; }
 
+/* Zwei Bereiche unter einem Dach: oben der Verlauf, unten die Aufteilung.
+   Getrennt wird mit dem Kopf, den die App ohnehin kennt (`grid-head`, mono
+   und Linie darunter) plus Luft dazwischen - keine zweite Rahmenform, nur
+   damit etwas getrennt aussieht. */
+.dash-block + .dash-block { margin-top: 34px; }
+/* `grid-head` zieht sich mit -14px nach oben an die Ueberschrift darueber;
+   hier steht nichts darueber, also bleibt der Abstand stehen. */
+.dash-block > .grid-head { margin-top: 0; }
+
 /* Haupt-KPI, Neben-KPI, Zeitraum — untereinander, eine Beschriftungsspalte.
    Die feste Spaltenbreite haelt die drei Felder buendig; ohne sie fing jede
    Zeile woanders an, weil "Zeitraum" kuerzer ist als "Haupt-KPI". */
