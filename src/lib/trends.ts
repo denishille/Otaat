@@ -1,7 +1,7 @@
 import type { AppState, CheckDef } from './types'
 import { addDays, checkerToday } from './dates'
 import { activeChecks, countedValues, endKey, timeKey } from './scoring'
-import { clockMinutes, dayMinutes, numeric } from './insights'
+import { clockMinutes, dayMinutes, numeric, spearman } from './insights'
 import { HIDDEN_MEASURES } from '../data/measured'
 import { dauer } from './stats'
 
@@ -269,9 +269,80 @@ export interface Stufe {
  * Das ist eine Aufteilung, keine Ursache: wer wenig schlaeft, hat oft auch
  * den Abend davor anders verbracht.
  */
-export function auspraegung(haupt: Reihe, neben: Reihe): Stufe[] {
+/**
+ * Wie die Nebengroesse zeitlich zur Haupt-KPI steht.
+ *
+ *   0  — selber Tag
+ *   1..3 — so viele Tage davor
+ *   -3 / -7 — der Schnitt der letzten drei bzw. sieben Tage davor
+ *
+ * Negativ heisst Zeitraum statt Tag: nicht "was war am Dienstag", sondern
+ * "wie war die Woche davor". Zwei Fragen, die selten dieselbe Antwort haben —
+ * ein Glas Wein von gestern ist etwas anderes als eine Woche mit Wein.
+ */
+export type Versatz = 0 | 1 | 2 | 3 | -3 | -7
+
+export const VERSATZ_WAHL: { wert: Versatz; kurz: string; lang: string }[] = [
+  { wert: 0, kurz: 'selber Tag', lang: 'am selben Tag' },
+  { wert: 1, kurz: 'Vortag', lang: 'am Tag davor' },
+  { wert: 2, kurz: '2 Tage', lang: '2 Tage davor' },
+  { wert: 3, kurz: '3 Tage', lang: '3 Tage davor' },
+  { wert: -3, kurz: 'Ø 3 Tage', lang: 'im Schnitt der 3 Tage davor' },
+  { wert: -7, kurz: 'Ø Woche', lang: 'im Schnitt der Woche davor' },
+]
+
+/**
+ * Die Nebenreihe so ausgerichtet, dass sie auf denselben Tagen liegt wie die
+ * Haupt-KPI — verschoben, oder als Schnitt des Zeitraums davor.
+ *
+ * Ein Zeitraum braucht mindestens die Haelfte seiner Tage, sonst ist der
+ * Schnitt eine Behauptung ueber Tage, die gar nicht erfasst sind.
+ */
+export function ausgerichtet(neben: Reihe, versatz: Versatz): (number | null)[] {
+  if (versatz === 0) return neben.werte
+  if (versatz > 0) {
+    return neben.werte.map((_, i) => (i - versatz >= 0 ? neben.werte[i - versatz] : null))
+  }
+  const fenster = -versatz
+  return neben.werte.map((_, i) => {
+    let summe = 0
+    let n = 0
+    for (let k = i - fenster; k < i; k++) {
+      const v = k >= 0 ? neben.werte[k] : null
+      if (v !== null) { summe += v; n++ }
+    }
+    return n >= Math.ceil(fenster / 2) ? summe / n : null
+  })
+}
+
+/**
+ * Rangkorrelation zwischen der Haupt-KPI und einer ausgerichteten Nebenreihe.
+ *
+ * **Das ist etwas anderes als der Zusammenhang-Finder.** Dort laufen tausend
+ * Tests, und ohne Korrektur fuer Mehrfachvergleiche waere jedes Ergebnis
+ * wertlos. Hier hat man ein Paar und einen Versatz ausgesucht und fragt nach
+ * genau dem — eine Zahl zu einer Frage, keine Suche. Deshalb steht sie hier
+ * ohne Korrektur, und deshalb steht `n` daneben.
+ */
+export function verzug(haupt: Reihe, neben: Reihe, versatz: Versatz): { r: number; n: number } | null {
+  const aus = ausgerichtet(neben, versatz)
+  const xs: number[] = []
+  const ys: number[] = []
+  aus.forEach((x, i) => {
+    const y = haupt.werte[i]
+    if (x === null || y === null) return
+    xs.push(x)
+    ys.push(y)
+  })
+  if (xs.length < 8) return null
+  const r = spearman(xs, ys)
+  return r === null ? null : { r, n: xs.length }
+}
+
+export function auspraegung(haupt: Reihe, neben: Reihe, versatz: Versatz = 0): Stufe[] {
+  const aus = ausgerichtet(neben, versatz)
   const paare: { x: number; y: number }[] = []
-  neben.werte.forEach((x, i) => {
+  aus.forEach((x, i) => {
     const y = haupt.werte[i]
     if (x === null || y === null) return
     paare.push({ x, y })
@@ -279,7 +350,9 @@ export function auspraegung(haupt: Reihe, neben: Reihe): Stufe[] {
   if (paare.length < 4) return []
 
   const koerbe = new Map<number, { summe: number; n: number }>()
-  const flagge = neben.param.art === 'anteil'
+  // Der Schnitt eines Zeitraums ist kein Haken mehr: aus "Sauna ja/nein" wird
+  // "an zwei von sieben Tagen". Dann braucht es Stufen statt zwei Zeilen.
+  const flagge = neben.param.art === 'anteil' && versatz >= 0
   // Bei Zahlen: Stufen auf runden Schritten, etwa fuenf Stueck. Bei Haken
   // gibt es nur ja und nein.
   const schritt = flagge ? 1 : stufenSchritt(neben.min, neben.max)

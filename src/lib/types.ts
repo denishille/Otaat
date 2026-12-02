@@ -197,6 +197,12 @@ export interface AppState {
      * der mitsynchronisiert gehoert, damit die Auswahl auf jedem Geraet
      * dieselbe ist.
      */
-    dash?: { haupt: string; extra: ID[]; tage: number }
+    dash?: {
+      haupt: string
+      extra: ID[]
+      tage: number
+      /** Wie die Nebengroessen zeitlich zur Haupt-KPI stehen. Siehe `Versatz`. */
+      versatz?: number
+    }
   }
 }

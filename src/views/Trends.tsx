@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore, update } from '../lib/store'
-import { achsenWert, auspraegung, availableParams, fensterTage, guete, niceTicks, reihe, zeigeSchnitt, zeigeWert, type Param, type Reihe } from '../lib/trends'
+import { achsenWert, ausgerichtet, auspraegung, availableParams, fensterTage, guete, niceTicks, reihe, verzug, VERSATZ_WAHL, zeigeSchnitt, zeigeWert, type Param, type Reihe, type Versatz } from '../lib/trends'
 import { resolvedTheme } from '../lib/store'
 import { fromISO } from '../lib/dates'
 import { isTouch } from '../lib/device'
@@ -458,6 +458,8 @@ export function Trends() {
 
   const dash = state.meta.dash
   const tage = dash?.tage ?? 90
+  const versatz = (VERSATZ_WAHL.some((v) => v.wert === dash?.versatz)
+    ? dash!.versatz : 0) as Versatz
   const [zeiger, setZeiger] = useState<number | null>(null)
   // Der Ausschnitt ist Ansichtssache und gehoert nicht in den Bestand: beim
   // naechsten Oeffnen will man wieder das Ganze sehen, nicht den Dienstag.
@@ -475,8 +477,24 @@ export function Trends() {
   const daten = useMemo(() => {
     const d = fensterTage(tage)
     const ids = [hauptId, ...extraIds].filter(Boolean) as string[]
-    return { tage: d, reihen: ids.map((id) => reihe(state, nachId.get(id)!, d)) }
-  }, [state, tage, hauptId, extraIds.join(','), nachId])
+    const reihen = ids.map((id) => reihe(state, nachId.get(id)!, d))
+    /*
+     * Die Nebenlinien werden im Graphen genauso ausgerichtet wie in der
+     * Tabelle. Wer "Vortag" waehlt, will sehen, wie der Faktor von gestern
+     * neben dem heutigen Wert liegt — eine Linie, die daneben unverschoben
+     * steht, beantwortet eine andere Frage als die Zahlen darunter.
+     * Min und Max bleiben die der verschobenen Reihe, sonst stimmte die
+     * Streckung im Bild nicht mehr.
+     */
+    const gezeigt = reihen.map((r, k) => {
+      if (k === 0 || versatz === 0) return r
+      const werte = ausgerichtet(r, versatz)
+      const da = werte.filter((v): v is number => v !== null)
+      return { ...r, werte, n: da.length,
+        min: da.length ? Math.min(...da) : 0, max: da.length ? Math.max(...da) : 1 }
+    })
+    return { tage: d, reihen, gezeigt }
+  }, [state, tage, hauptId, extraIds.join(','), nachId, versatz])
 
   /**
    * Die Auswahl steht in `meta` und wird damit mitsynchronisiert — wer am
@@ -486,7 +504,7 @@ export function Trends() {
    */
   const setzen = (fn: (d: NonNullable<AppMeta['dash']>) => void) =>
     update((s) => {
-      const d = { tage, haupt: hauptId ?? '', extra: [...extraIds] }
+      const d = { tage, haupt: hauptId ?? '', extra: [...extraIds], versatz }
       fn(d)
       s.meta.dash = d
     })
@@ -497,7 +515,7 @@ export function Trends() {
   useEffect(() => {
     setZeiger(null)
     setSichtRoh({ zoom: 1, schub: 0 })
-  }, [tage, hauptId, extraIds.join(',')])
+  }, [tage, hauptId, extraIds.join(','), versatz])
 
   if (!params.length) {
     return (
@@ -525,12 +543,15 @@ export function Trends() {
 
   const stufen = daten.reihen.slice(1).map((r) => ({
     param: r.param,
-    zeilen: auspraegung(daten.reihen[0], r),
+    zeilen: auspraegung(daten.reihen[0], r, versatz),
+    verzug: verzug(daten.reihen[0], r, versatz),
   })).filter((g) => g.zeilen.length >= 2)
+
+  const versatzText = VERSATZ_WAHL.find((v) => v.wert === versatz)!
 
   const legende = (
     <div className="dash-legende">
-      {daten.reihen.map((r, k) => {
+      {daten.gezeigt.map((r, k) => {
         const v = zeiger !== null ? r.werte[zeiger] : letzterWert(r)
         return (
           <div key={r.param.id} className="dash-leg">
@@ -560,7 +581,7 @@ export function Trends() {
         </div>
         <div className="dash-voll-graph" ref={kastenRef}>
           {box.w > 0 && (
-            <Graph reihen={daten.reihen} tage={daten.tage} w={box.w} h={box.h}
+            <Graph reihen={daten.gezeigt} tage={daten.tage} w={box.w} h={box.h}
               quer farben={farben} zeiger={zeiger} setZeiger={setZeiger}
               zoom={sicht.zoom} schub={sicht.schub} setSicht={setSicht} />
           )}
@@ -597,6 +618,24 @@ export function Trends() {
         </div>
       </div>
 
+      {/* Wie die Faktoren zeitlich zur Haupt-KPI stehen. Gilt fuer die
+          Aufteilung unten und fuer die Nebenlinien im Graphen — sonst zeigte
+          der Graph eine andere Frage als die Tabelle darunter. */}
+      {daten.reihen.length > 1 && (
+        <div className="dash-versatz">
+          {/* Nicht "Faktoren" - die stehen unten unter "Dazulegen". Hier steht,
+              von wann der Faktor genommen wird. */}
+          <span>Wann</span>
+          <div className="dash-chips">
+            {VERSATZ_WAHL.map((v) => (
+              <button key={v.wert}
+                className={'chip chip--btn' + (v.wert === versatz ? ' chip--on' : ' chip--line')}
+                onClick={() => setzen((d) => { d.versatz = v.wert })}>{v.kurz}</button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="dash-karte">
         {/* Links der gegriffene Tag, rechts der Ausschnitt. Beides zugleich,
             sonst verdeckt das Datum die Spanne und "ganz zeigen" sieht aus,
@@ -614,7 +653,7 @@ export function Trends() {
         </div>
         <div className="dash-graph" ref={kastenRef}>
           {box.w > 0 && (
-            <Graph reihen={daten.reihen} tage={daten.tage} w={box.w} h={box.h}
+            <Graph reihen={daten.gezeigt} tage={daten.tage} w={box.w} h={box.h}
               quer={false} farben={farben} zeiger={zeiger} setZeiger={setZeiger}
               zoom={sicht.zoom} schub={sicht.schub} setSicht={setSicht} />
           )}
@@ -635,20 +674,29 @@ export function Trends() {
           </div>
           {stufen.map((g) => (
             <div key={g.param.id} className="dash-stufe">
-              <div className="dash-gruppe-titel">nach {g.param.name}</div>
+              <div className="dash-gruppe-titel">
+                nach {g.param.name} {versatz !== 0 && versatzText.lang}{' '}
+                {g.verzug && (
+                  <span className="dash-verzug">
+                    r = {g.verzug.r.toFixed(2)} · {g.verzug.n} T
+                  </span>
+                )}
+              </div>
               <table className="dash-tab">
                 <tbody>
                   {g.zeilen.map((z) => {
-                    const spanne = g.zeilen.map((y) => y.schnitt)
-                    const lo = Math.min(...spanne)
-                    const hi = Math.max(...spanne)
+                    // Massstab ist die Spanne der Haupt-KPI im Fenster, nicht die der
+                    // zwei gezeigten Stufen. Ueber die Stufen gestreckt wurden aus 5,44
+                    // und 5,36 ein Stummel und ein voller Balken - acht Hundertstel sahen
+                    // aus wie Tag und Nacht, und jeder Faktor sah entscheidend aus.
+                    const { min: lo, max: hi } = daten.reihen[0]
                     const anteil = hi > lo ? (z.schnitt - lo) / (hi - lo) : 0.5
                     return (
                       <tr key={z.label}>
                         <th>{z.label}</th>
                         <td className="dash-tab-balken">
                           <i style={{
-                            width: `${12 + anteil * 88}%`,
+                            width: `${6 + anteil * 94}%`,
                             background: ampel(farben, guete(daten.reihen[0], z.schnitt)),
                           }} />
                         </td>
@@ -662,8 +710,10 @@ export function Trends() {
             </div>
           ))}
           <div className="dash-hinweis">
-            Durchschnitt der {daten.reihen[0].param.name} an Tagen, an denen beides erfasst ist.
-            Eine Aufteilung, keine Ursache.
+            Durchschnitt der {daten.reihen[0].param.name} an Tagen, an denen beides erfasst ist —
+            der Faktor jeweils {versatzText.lang}. Eine Aufteilung, keine Ursache. Das <i>r</i> gilt
+            für genau dieses Paar und diesen Versatz; anders als bei „Was zusammenhängt" ist hier
+            nichts gesucht, sondern ausgewählt.
           </div>
         </div>
       )}

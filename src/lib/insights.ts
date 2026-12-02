@@ -289,6 +289,18 @@ function ranks(xs: number[]): number[] {
   return out
 }
 
+/**
+ * Rangkorrelation zweier Reihen, fuer wen sie ausserhalb der Suche braucht.
+ *
+ * Dieselbe Rechnung wie im Finder — eine zweite Umsetzung daneben waere eine
+ * zweite Wahrheit, und irgendwann zeigten Dashboard und Zusammenhangs-Karte
+ * verschiedene Zahlen zu demselben Paar.
+ */
+export function spearman(xs: number[], ys: number[]): number | null {
+  if (xs.length < 3) return null
+  return pearson(ranks(xs), ranks(ys))
+}
+
 function pearson(xs: number[], ys: number[]): number | null {
   const n = xs.length
   if (n < 3) return null
