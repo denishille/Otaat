@@ -201,6 +201,8 @@ export interface AppState {
       haupt: string
       extra: ID[]
       tage: number
+      /** Eigenes Fenster der Aufteilung, unabhaengig vom Graphen. */
+      tageUnten?: number
       /**
        * Wie die Nebengroessen zeitlich zur Haupt-KPI stehen. Siehe `Versatz`.
        * `unknown`, weil hier bis Dezember eine Zahl stand; die View nimmt nur

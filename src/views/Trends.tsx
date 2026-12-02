@@ -505,6 +505,13 @@ export function Trends() {
 
   const dash = state.meta.dash
   const tage = dash?.tage ?? 90
+  /*
+   * Die Aufteilung hat ihr **eigenes** Fenster. Der Graph will oft weit
+   * stehen, damit man den Verlauf sieht; die Aufteilung will oft eng, weil
+   * ein halbes Jahr alles zu einem Schnitt verruehrt. Mit einem gemeinsamen
+   * Zeitraum musste man sich zwischen beidem entscheiden.
+   */
+  const tageUnten = FENSTER.includes(dash?.tageUnten as 30) ? dash!.tageUnten! : 90
   const versatz: Versatz = VERSATZ_WAHL.some((v) => v.wert === dash?.versatz)
     ? (dash!.versatz as Versatz) : 'selber'
   // 0 heisst "alle zeigen". Mehr als 0,8 laesst bei echten Daten nichts uebrig.
@@ -527,8 +534,15 @@ export function Trends() {
   const rechtsId = dash?.rechts && nachId.has(dash.rechts) && dash.rechts !== hauptId
     ? dash.rechts : ''
 
-  const daten = useMemo(() => {
+  /** Oben: nur die Haupt-KPI, im Fenster des Graphen. */
+  const oben = useMemo(() => {
     const d = fensterTage(tage)
+    return { tage: d, haupt: hauptId ? reihe(state, nachId.get(hauptId)!, d) : undefined }
+  }, [state, tage, hauptId, nachId])
+
+  /** Unten: Haupt-KPI und Faktoren, im Fenster der Aufteilung. */
+  const daten = useMemo(() => {
+    const d = fensterTage(tageUnten)
     const ids = [hauptId, ...extraIds].filter(Boolean) as string[]
     const reihen = ids.map((id) => reihe(state, nachId.get(id)!, d))
     /*
@@ -558,13 +572,12 @@ export function Trends() {
       })
       .sort((a, b) => b.stark - a.stark)
     return { tage: d, haupt, faktoren }
-  }, [state, tage, hauptId, extraIds.join(','), nachId, versatz])
+  }, [state, tageUnten, hauptId, extraIds.join(','), nachId, versatz])
 
   /*
-   * Der Schieber laesst nur stehen, was mindestens so deutlich ist. Gilt fuer
-   * den Graphen **und** die Aufteilung: zwei verschiedene Mengen unter- und
-   * oberhalb desselben Bildes waeren nicht zu lesen. Faktoren ohne rechenbares
-   * r (zu wenig gemeinsame Tage) fallen ab der ersten Stufe heraus.
+   * Der Schieber laesst in der Aufteilung nur stehen, was mindestens so
+   * deutlich ist. Faktoren ohne rechenbares r (zu wenig gemeinsame Tage)
+   * fallen ab der ersten Stufe heraus.
    */
   const sichtbar = daten.faktoren.filter((f) => schwelle === 0 || f.stark >= schwelle)
 
@@ -584,11 +597,11 @@ export function Trends() {
    * Zahl dazu steht in der Aufteilung.
    */
   const rechtsReihe = useMemo(
-    () => (rechtsId && daten.haupt ? reihe(state, nachId.get(rechtsId)!, daten.tage) : null),
-    [state, rechtsId, nachId, daten.tage, daten.haupt],
+    () => (rechtsId && oben.haupt ? reihe(state, nachId.get(rechtsId)!, oben.tage) : null),
+    [state, rechtsId, nachId, oben.tage, oben.haupt],
   )
 
-  const linien = daten.haupt ? [daten.haupt, ...(rechtsReihe ? [rechtsReihe] : [])] : []
+  const linien = oben.haupt ? [oben.haupt, ...(rechtsReihe ? [rechtsReihe] : [])] : []
 
   /**
    * Die Auswahl steht in `meta` und wird damit mitsynchronisiert — wer am
@@ -598,7 +611,8 @@ export function Trends() {
    */
   const setzen = (fn: (d: NonNullable<AppMeta['dash']>) => void) =>
     update((s) => {
-      const d = { tage, haupt: hauptId ?? '', extra: [...extraIds], versatz, schwelle, rechts: rechtsId }
+      const d = { tage, tageUnten, haupt: hauptId ?? '', extra: [...extraIds],
+                  versatz, schwelle, rechts: rechtsId }
       fn(d)
       s.meta.dash = d
     })
@@ -609,7 +623,7 @@ export function Trends() {
   useEffect(() => {
     setZeiger(null)
     setSichtRoh({ zoom: 1, schub: 0 })
-  }, [tage, hauptId, extraIds.join(','), versatz, rechtsId])
+  }, [tage, hauptId, versatz, rechtsId])
 
   if (!params.length) {
     return (
@@ -628,11 +642,11 @@ export function Trends() {
 
   /** "23.9. – 14.10. · 22 Tage" — sagt, wie weit man hereingezoomt ist. */
   const ausschnitt = () => {
-    const n = daten.tage.length
+    const n = oben.tage.length
     const breite = Math.max(2, Math.min(n, Math.round(n / sicht.zoom)))
     const von = Math.max(0, Math.min(n - breite, Math.round(sicht.schub * (n - breite))))
     if (breite >= n) return `${tage} Tage`
-    return `${kurzTag(daten.tage[von])} – ${kurzTag(daten.tage[von + breite - 1])} · ${breite} Tage`
+    return `${kurzTag(oben.tage[von])} – ${kurzTag(oben.tage[von + breite - 1])} · ${breite} Tage`
   }
 
   const stufen = sichtbar.map((f) => ({
@@ -671,12 +685,12 @@ export function Trends() {
         <div className="dash-voll-kopf">
           {legende}
           <span className="dash-voll-tag">
-            {zeiger !== null && `${langTag(daten.tage[zeiger])} · `}{ausschnitt()}
+            {zeiger !== null && `${langTag(oben.tage[zeiger])} · `}{ausschnitt()}
           </span>
         </div>
         <div className="dash-voll-graph" ref={kastenRef}>
           {box.w > 0 && (
-            <Graph reihen={linien} tage={daten.tage} w={box.w} h={box.h}
+            <Graph reihen={linien} tage={oben.tage} w={box.w} h={box.h}
               quer farben={farben} zeiger={zeiger} setZeiger={setZeiger}
               zoom={sicht.zoom} schub={sicht.schub} setSicht={setSicht} />
           )}
@@ -694,8 +708,10 @@ export function Trends() {
         </div>
       </div>
 
-      <div className="dash-steuer">
-        <label className="dash-haupt">
+      {/* Alles, was den Graphen betrifft, untereinander: links, rechts, wie
+          weit. Die Zeitauswahl der Aufteilung steht unten bei ihr. */}
+      <div className="dash-oben">
+        <label className="dash-zeile">
           <span>Haupt-KPI</span>
           <select className="select" value={hauptId ?? ''}
             onChange={(e) => setzen((d) => {
@@ -705,18 +721,7 @@ export function Trends() {
             {params.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </label>
-        <div className="dash-fenster">
-          {FENSTER.map((f) => (
-            <button key={f} className={'chip chip--btn' + (f === tage ? ' chip--on' : ' chip--line')}
-              onClick={() => setzen((d) => { d.tage = f })}>{f} T</button>
-          ))}
-        </div>
-      </div>
-
-      {/* Links die Haupt-KPI, rechts genau eine zweite — mehr Linien ergeben
-          einen Teppich statt eines Verlaufs. */}
-      <div className="dash-achse-wahl">
-        <label>
+        <label className="dash-zeile">
           <span>Neben-KPI</span>
           <select className="select" value={rechtsId}
             onChange={(e) => setzen((d) => { d.rechts = e.target.value })}>
@@ -725,6 +730,15 @@ export function Trends() {
               .map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </label>
+        <div className="dash-zeile">
+          <span>Zeitraum</span>
+          <div className="dash-chips">
+            {FENSTER.map((f) => (
+              <button key={f} className={'chip chip--btn' + (f === tage ? ' chip--on' : ' chip--line')}
+                onClick={() => setzen((d) => { d.tage = f })}>{f} T</button>
+            ))}
+          </div>
+        </div>
       </div>
 
       <div className="dash-karte">
@@ -732,7 +746,7 @@ export function Trends() {
             sonst verdeckt das Datum die Spanne und "ganz zeigen" sieht aus,
             als taete es nichts. */}
         <div className="dash-tag">
-          <span>{zeiger !== null ? langTag(daten.tage[zeiger]) : 'Tippen für einen Tag'}</span>
+          <span>{zeiger !== null ? langTag(oben.tage[zeiger]) : 'Tippen für einen Tag'}</span>
           {sicht.zoom > 1 && (
             <>
               <span className="dash-tag-sicht">{ausschnitt()}</span>
@@ -744,7 +758,7 @@ export function Trends() {
         </div>
         <div className="dash-graph" ref={kastenRef}>
           {box.w > 0 && (
-            <Graph reihen={linien} tage={daten.tage} w={box.w} h={box.h}
+            <Graph reihen={linien} tage={oben.tage} w={box.w} h={box.h}
               quer={false} farben={farben} zeiger={zeiger} setZeiger={setZeiger}
               zoom={sicht.zoom} schub={sicht.schub} setSicht={setSicht} />
           )}
@@ -764,16 +778,27 @@ export function Trends() {
         * Bedienelemente ueber etwas, das sie gar nicht betreffen.
         */}
       {daten.faktoren.length > 0 && (
-        <div className="dash-versatz">
-          {/* Nicht "Faktoren" - die stehen unten im Waehler. Hier steht,
+        <div className="dash-unten">
+          <div className="dash-zeile">
+            <span>Zeitraum</span>
+            <div className="dash-chips">
+              {FENSTER.map((f) => (
+                <button key={f} className={'chip chip--btn' + (f === tageUnten ? ' chip--on' : ' chip--line')}
+                  onClick={() => setzen((d) => { d.tageUnten = f })}>{f} T</button>
+              ))}
+            </div>
+          </div>
+          {/* Nicht "Faktoren" - die stehen im Waehler darunter. Hier steht,
               von wann der Faktor genommen wird. */}
-          <span>Wann</span>
-          <div className="dash-chips">
-            {VERSATZ_WAHL.map((v) => (
-              <button key={v.wert}
-                className={'chip chip--btn' + (v.wert === versatz ? ' chip--on' : ' chip--line')}
-                onClick={() => setzen((d) => { d.versatz = v.wert })}>{v.kurz}</button>
-            ))}
+          <div className="dash-zeile">
+            <span>Wann</span>
+            <div className="dash-chips">
+              {VERSATZ_WAHL.map((v) => (
+                <button key={v.wert}
+                  className={'chip chip--btn' + (v.wert === versatz ? ' chip--on' : ' chip--line')}
+                  onClick={() => setzen((d) => { d.versatz = v.wert })}>{v.kurz}</button>
+              ))}
+            </div>
           </div>
         </div>
       )}
