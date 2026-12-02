@@ -1570,6 +1570,21 @@ h2.section-title {
 }
 .dash-tag-sicht { flex: none; color: var(--ink-4); font-size: 11.5px; }
 
+/* Schieber: nur Faktoren ab einem Mindest-|r| zeigen */
+.dash-schwelle { display: flex; align-items: center; gap: 10px; margin: -4px 0 14px; }
+.dash-schwelle > span:first-child {
+  font-family: var(--mono); font-size: 11px; letter-spacing: .13em;
+  text-transform: uppercase; color: var(--ink-3); white-space: nowrap;
+}
+.dash-schwelle input[type="range"] {
+  flex: 1; min-width: 0; accent-color: var(--accent); height: 22px;
+}
+.dash-schwelle-wert {
+  font-family: var(--mono); font-size: 11.5px; color: var(--ink-3);
+  white-space: nowrap; min-width: 10ch; text-align: right;
+}
+.dash-alle { display: flex; gap: 6px; }
+
 /* Zeitbeziehung der Faktoren zur Haupt-KPI */
 .dash-versatz { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; flex-wrap: wrap; }
 .dash-versatz > span {

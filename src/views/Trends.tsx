@@ -4,6 +4,7 @@ import { achsenWert, ausgerichtet, auspraegung, availableParams, fensterTage, gu
 import { resolvedTheme } from '../lib/store'
 import { fromISO } from '../lib/dates'
 import { isTouch } from '../lib/device'
+import { MIN_DAYS } from '../lib/insights'
 import type { AppState } from '../lib/types'
 
 type AppMeta = AppState['meta']
@@ -460,6 +461,8 @@ export function Trends() {
   const tage = dash?.tage ?? 90
   const versatz: Versatz = VERSATZ_WAHL.some((v) => v.wert === dash?.versatz)
     ? (dash!.versatz as Versatz) : 'selber'
+  // 0 heisst "alle zeigen". Mehr als 0,8 laesst bei echten Daten nichts uebrig.
+  const schwelle = Math.min(0.8, Math.max(0, Number(dash?.schwelle) || 0))
   const [zeiger, setZeiger] = useState<number | null>(null)
   // Der Ausschnitt ist Ansichtssache und gehoert nicht in den Bestand: beim
   // naechsten Oeffnen will man wieder das Ganze sehen, nicht den Dienstag.
@@ -493,8 +496,43 @@ export function Trends() {
       return { ...r, werte, n: da.length,
         min: da.length ? Math.min(...da) : 0, max: da.length ? Math.max(...da) : 1 }
     })
-    return { tage: d, reihen, gezeigt }
+    /*
+     * Jeder Faktor traegt sein eigenes r, und die Liste ist danach sortiert.
+     * Mit sechzig dazugelegten Groessen ist die Reihenfolge der Auswahl keine
+     * Ordnung mehr — man sucht die staerksten, nicht die zuerst getippten.
+     * Das r kommt aus der **rohen** Reihe, weil `verzug()` selbst ausrichtet.
+     */
+    const haupt = reihen[0]
+    /*
+     * `duenn` heisst: zu wenige gemeinsame Tage, als dass das r etwas hiesse.
+     * Ohne das stand "Innere Anspannung r = -0,48" aus **zwoelf** Tagen auf
+     * Platz drei, vor Befunden aus siebenundsiebzig — nach reinem |r| sortiert
+     * schlaegt eine Zufallszahl aus einer kurzen Reihe jeden echten Fund. Die
+     * Schranke ist `MIN_DAYS`, dieselbe, ab der der Zusammenhang-Finder
+     * ueberhaupt etwas sagt; an den echten Daten wirft sie genau die zwei
+     * Blender raus und kostet sonst nichts (bei 30 waeren alle Essenswerte
+     * weg, die haben 29 Tage). Duenne Faktoren verschwinden nicht — wer eine
+     * Groesse selbst dazulegt, will sie sehen -, sie behaupten nur nichts und
+     * stehen deshalb hinten.
+     */
+    const faktoren = reihen.slice(1)
+      .map((r, k) => {
+        const v = haupt ? verzug(haupt, r, versatz) : null
+        const duenn = (v?.n ?? 0) < MIN_DAYS
+        return { reihe: r, gezeigt: gezeigt[k + 1], v, duenn, stark: duenn ? 0 : Math.abs(v!.r) }
+      })
+      .sort((a, b) => b.stark - a.stark)
+    return { tage: d, haupt, faktoren }
   }, [state, tage, hauptId, extraIds.join(','), nachId, versatz])
+
+  /*
+   * Der Schieber laesst nur stehen, was mindestens so deutlich ist. Gilt fuer
+   * den Graphen **und** die Aufteilung: zwei verschiedene Mengen unter- und
+   * oberhalb desselben Bildes waeren nicht zu lesen. Faktoren ohne rechenbares
+   * r (zu wenig gemeinsame Tage) fallen ab der ersten Stufe heraus.
+   */
+  const sichtbar = daten.faktoren.filter((f) => schwelle === 0 || f.stark >= schwelle)
+  const linien = daten.haupt ? [daten.haupt, ...sichtbar.map((f) => f.gezeigt)] : []
 
   /**
    * Die Auswahl steht in `meta` und wird damit mitsynchronisiert — wer am
@@ -504,7 +542,7 @@ export function Trends() {
    */
   const setzen = (fn: (d: NonNullable<AppMeta['dash']>) => void) =>
     update((s) => {
-      const d = { tage, haupt: hauptId ?? '', extra: [...extraIds], versatz }
+      const d = { tage, haupt: hauptId ?? '', extra: [...extraIds], versatz, schwelle }
       fn(d)
       s.meta.dash = d
     })
@@ -541,17 +579,18 @@ export function Trends() {
     return `${kurzTag(daten.tage[von])} – ${kurzTag(daten.tage[von + breite - 1])} · ${breite} Tage`
   }
 
-  const stufen = daten.reihen.slice(1).map((r) => ({
-    param: r.param,
-    zeilen: auspraegung(daten.reihen[0], r, versatz),
-    verzug: verzug(daten.reihen[0], r, versatz),
+  const stufen = sichtbar.map((f) => ({
+    param: f.reihe.param,
+    zeilen: daten.haupt ? auspraegung(daten.haupt, f.reihe, versatz) : [],
+    verzug: f.v,
+    duenn: f.duenn,
   })).filter((g) => g.zeilen.length >= 2)
 
   const versatzText = VERSATZ_WAHL.find((v) => v.wert === versatz)!
 
   const legende = (
     <div className="dash-legende">
-      {daten.gezeigt.map((r, k) => {
+      {linien.map((r, k) => {
         const v = zeiger !== null ? r.werte[zeiger] : letzterWert(r)
         return (
           <div key={r.param.id} className="dash-leg">
@@ -581,7 +620,7 @@ export function Trends() {
         </div>
         <div className="dash-voll-graph" ref={kastenRef}>
           {box.w > 0 && (
-            <Graph reihen={daten.gezeigt} tage={daten.tage} w={box.w} h={box.h}
+            <Graph reihen={linien} tage={daten.tage} w={box.w} h={box.h}
               quer farben={farben} zeiger={zeiger} setZeiger={setZeiger}
               zoom={sicht.zoom} schub={sicht.schub} setSicht={setSicht} />
           )}
@@ -621,7 +660,7 @@ export function Trends() {
       {/* Wie die Faktoren zeitlich zur Haupt-KPI stehen. Gilt fuer die
           Aufteilung unten und fuer die Nebenlinien im Graphen — sonst zeigte
           der Graph eine andere Frage als die Tabelle darunter. */}
-      {daten.reihen.length > 1 && (
+      {daten.faktoren.length > 0 && (
         <div className="dash-versatz">
           {/* Nicht "Faktoren" - die stehen unten unter "Dazulegen". Hier steht,
               von wann der Faktor genommen wird. */}
@@ -633,6 +672,24 @@ export function Trends() {
                 onClick={() => setzen((d) => { d.versatz = v.wert })}>{v.kurz}</button>
             ))}
           </div>
+        </div>
+      )}
+
+      {/*
+        * Der Schieber duennt aus, statt zu sortieren: bei sechzig dazugelegten
+        * Groessen ist eine Liste nach Auswahlreihenfolge keine Hilfe. Er gilt
+        * fuer den Graphen und die Aufteilung zugleich.
+        */}
+      {daten.faktoren.length > 1 && (
+        <div className="dash-schwelle">
+          <span>Ab |r|</span>
+          <input type="range" min={0} max={0.8} step={0.05} value={schwelle}
+            aria-label="Nur Faktoren ab diesem Zusammenhang zeigen"
+            onChange={(e) => setzen((d) => { d.schwelle = Number(e.target.value) })} />
+          <span className="dash-schwelle-wert">
+            {schwelle === 0 ? 'alle' : schwelle.toLocaleString('de-DE', { minimumFractionDigits: 2 })}
+            {' · '}{sichtbar.length} von {daten.faktoren.length}
+          </span>
         </div>
       )}
 
@@ -653,7 +710,7 @@ export function Trends() {
         </div>
         <div className="dash-graph" ref={kastenRef}>
           {box.w > 0 && (
-            <Graph reihen={daten.gezeigt} tage={daten.tage} w={box.w} h={box.h}
+            <Graph reihen={linien} tage={daten.tage} w={box.w} h={box.h}
               quer={false} farben={farben} zeiger={zeiger} setZeiger={setZeiger}
               zoom={sicht.zoom} schub={sicht.schub} setSicht={setSicht} />
           )}
@@ -670,7 +727,7 @@ export function Trends() {
       {stufen.length > 0 && (
         <div className="dash-stufen">
           <div className="grid-head">
-            <span className="grid-count">{daten.reihen[0].param.name} aufgeteilt</span>
+            <span className="grid-count">{daten.haupt!.param.name} aufgeteilt</span>
           </div>
           {stufen.map((g) => (
             <div key={g.param.id} className="dash-stufe">
@@ -678,7 +735,9 @@ export function Trends() {
                 nach {g.param.name} {versatz !== 'selber' && versatzText.lang}{' '}
                 {g.verzug && (
                   <span className="dash-verzug">
-                    r = {g.verzug.r.toFixed(2)} · {g.verzug.n} T
+                    {g.duenn
+                      ? `zu wenige Tage · ${g.verzug.n} T`
+                      : `r = ${g.verzug.r.toFixed(2)} · ${g.verzug.n} T`}
                   </span>
                 )}
               </div>
@@ -689,7 +748,7 @@ export function Trends() {
                     // zwei gezeigten Stufen. Ueber die Stufen gestreckt wurden aus 5,44
                     // und 5,36 ein Stummel und ein voller Balken - acht Hundertstel sahen
                     // aus wie Tag und Nacht, und jeder Faktor sah entscheidend aus.
-                    const { min: lo, max: hi } = daten.reihen[0]
+                    const { min: lo, max: hi } = daten.haupt!
                     const anteil = hi > lo ? (z.schnitt - lo) / (hi - lo) : 0.5
                     return (
                       <tr key={z.label}>
@@ -697,10 +756,10 @@ export function Trends() {
                         <td className="dash-tab-balken">
                           <i style={{
                             width: `${6 + anteil * 94}%`,
-                            background: ampel(farben, guete(daten.reihen[0], z.schnitt)),
+                            background: ampel(farben, guete(daten.haupt!, z.schnitt)),
                           }} />
                         </td>
-                        <td className="dash-tab-wert">{zeigeSchnitt(daten.reihen[0].param, z.schnitt)}</td>
+                        <td className="dash-tab-wert">{zeigeSchnitt(daten.haupt!.param, z.schnitt)}</td>
                         <td className="dash-tab-n">{z.n} T</td>
                       </tr>
                     )
@@ -710,7 +769,7 @@ export function Trends() {
             </div>
           ))}
           <div className="dash-hinweis">
-            Durchschnitt der {daten.reihen[0].param.name} an Tagen, an denen beides erfasst ist —
+            Durchschnitt der {daten.haupt!.param.name} an Tagen, an denen beides erfasst ist —
             der Faktor jeweils {versatzText.lang}. Eine Aufteilung, keine Ursache. Das <i>r</i> gilt
             für genau dieses Paar und diesen Versatz; anders als bei „Was zusammenhängt" ist hier
             nichts gesucht, sondern ausgewählt.
@@ -721,6 +780,16 @@ export function Trends() {
       <div className="dash-waehler">
         <div className="grid-head">
           <span className="grid-count">Dazulegen</span>
+          {/* Alles auf einmal: zum Suchen klickt niemand sechzig Kacheln
+              einzeln an. Ausgeduennt wird danach mit dem Schieber. */}
+          <div className="dash-alle">
+            <button className="chip chip--btn chip--line"
+              onClick={() => setzen((d) => {
+                d.extra = params.filter((p) => p.id !== hauptId).map((p) => p.id)
+              })}>Alle</button>
+            <button className="chip chip--btn chip--line" disabled={!extraIds.length}
+              onClick={() => setzen((d) => { d.extra = [] })}>Keine</button>
+          </div>
         </div>
         {gruppen.map((g) => (
           <div key={g.titel} className="dash-gruppe">

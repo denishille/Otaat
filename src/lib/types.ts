@@ -208,6 +208,11 @@ export interface AppState {
        * Tag zurueck. Das ist eine Ansichtseinstellung, keine Migration wert.
        */
       versatz?: unknown
+      /**
+       * Nur Faktoren ab diesem |r| stehen im Bild — Schieber ueber der
+       * Aufteilung. 0 heisst alle. Ansichtssache wie `versatz`.
+       */
+      schwelle?: number
     }
   }
 }
