@@ -301,9 +301,11 @@ export type Versatz = 'folge' | 'selber' | 'vor' | 'schnitt3' | 'woche' | 'zwei-
 export const VERSATZ_WAHL: {
   wert: Versatz; kurz: string; lang: string; richtung: number; tage: number
 }[] = [
-  { wert: 'folge', kurz: 'Folgetag', lang: 'am Tag danach', richtung: -1, tage: 1 },
-  { wert: 'selber', kurz: 'selber Tag', lang: 'am selben Tag', richtung: 0, tage: 1 },
+  // Reihenfolge wie die Zeit laeuft: erst davor, dann der Tag selbst, dann
+  // danach - und die Zeitraeume hinten, weil sie etwas anderes fragen.
   { wert: 'vor', kurz: 'Vortag', lang: 'am Tag davor', richtung: 1, tage: 1 },
+  { wert: 'selber', kurz: 'selber Tag', lang: 'am selben Tag', richtung: 0, tage: 1 },
+  { wert: 'folge', kurz: 'Folgetag', lang: 'am Tag danach', richtung: -1, tage: 1 },
   { wert: 'schnitt3', kurz: 'Ø 3 Tage', lang: 'im Schnitt der 3 Tage davor', richtung: 1, tage: 3 },
   { wert: 'woche', kurz: 'Ø Woche', lang: 'im Schnitt der Woche davor', richtung: 1, tage: 7 },
   { wert: 'zwei-wochen', kurz: 'Ø 2 Wochen', lang: 'im Schnitt der 2 Wochen davor', richtung: 1, tage: 14 },
