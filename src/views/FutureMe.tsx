@@ -546,6 +546,17 @@ function CalendarSheet({ onClose }: { onClose: () => void }) {
             <p style={{ fontSize: 12, color: 'var(--ink-3)', margin: '8px 0 0' }}>
               Der Link ist dein Schlüssel — wer ihn hat, sieht die Liste. Nicht weitergeben.
             </p>
+            {/* Laeuft ueber denselben Feed. Eine feste Uhrzeit braucht kein
+                Web-Push: das Telefon hat eine Uhr, der Kalender hat Alarme. */}
+            <label className="dash-zeile" style={{ marginTop: 18 }}>
+              <span>Täglich</span>
+              <input className="input" type="time" value={state.meta.checkin ?? ''}
+                onChange={(e) => update((d) => { d.meta.checkin = e.target.value })} />
+            </label>
+            <p style={{ fontSize: 12, color: 'var(--ink-3)', margin: '8px 0 0' }}>
+              Erinnert zu dieser Zeit daran, den Tag zu bestätigen. Leer lassen schaltet es ab.
+              Wirkt im Kalender erst beim nächsten Abgleich.
+            </p>
           </>
         ) : (
           <p style={{ fontSize: 13, color: 'var(--ink-2)', margin: 0 }}>

@@ -192,6 +192,14 @@ export interface AppState {
      */
     droppedChecks?: ID[]
     /**
+     * Taegliche Erinnerung, den Tag zu bestaetigen: "HH:MM" oder leer.
+     *
+     * Laeuft ueber den Kalender-Feed, nicht ueber Web-Push. Eine feste
+     * Uhrzeit braucht keinen Service Worker, keine VAPID-Schluessel und
+     * keinen Zeitplan auf dem Server - das Telefon hat eine Uhr.
+     */
+    checkin?: string
+    /**
      * Was das Dashboard zeigt: die Haupt-KPI, was daneben liegt und wie
      * weit zurueck. Steht in `meta` wie die Boards — ein winziger Eintrag,
      * der mitsynchronisiert gehoert, damit die Auswahl auf jedem Geraet

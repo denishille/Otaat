@@ -60,7 +60,34 @@ const nextDay = (iso: string) => {
 
 const FREQ: Record<string, string> = { day: 'DAILY', week: 'WEEKLY', month: 'MONTHLY', year: 'YEARLY' }
 
-function buildICS(reminders: Reminder[]): string {
+/**
+ * Die taegliche Erinnerung als eigener Termin.
+ *
+ * **Schwebende Ortszeit**, also ohne `Z` und ohne `TZID`: 21:00 bleibt 21:00,
+ * wo immer das Telefon gerade steht, und es braucht keinen VTIMEZONE-Block
+ * und keine Sommerzeit-Rechnung. `DTSTART` steht auf einem festen Tag, damit
+ * die Reihe bei jedem Abruf dieselbe bleibt - waechst sie mit, verschiebt
+ * Apple die Serie und meldet sich womoeglich erneut.
+ */
+function checkinEvent(zeit: string, now: string): string[] {
+  const [h, m] = zeit.split(':')
+  return [
+    'BEGIN:VEVENT',
+    'UID:checkin@otaat',
+    `DTSTAMP:${now}`,
+    `DTSTART:20261201T${h}${m}00`,
+    'DURATION:PT15M',
+    'RRULE:FREQ=DAILY',
+    'SUMMARY:Tag bestätigen',
+    'TRANSP:TRANSPARENT',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Tag bestätigen', 'TRIGGER:PT0S', 'END:VALARM',
+    'END:VEVENT',
+  ]
+}
+
+const ZEIT_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
+
+function buildICS(reminders: Reminder[], checkin?: string): string {
   const now = stampNow()
   const out: string[] = [
     'BEGIN:VCALENDAR',
@@ -91,6 +118,8 @@ function buildICS(reminders: Reminder[]): string {
     out.push('END:VEVENT')
   }
 
+  if (checkin && ZEIT_RE.test(checkin)) out.push(...checkinEvent(checkin, now))
+
   out.push('END:VCALENDAR')
   return out.join('\r\n')
 }
@@ -111,7 +140,7 @@ Deno.serve(async (req) => {
 
   const { data: profile, error: pErr } = await admin
     .from('otaat_profiles')
-    .select('id')
+    .select('id, meta')
     .eq('calendar_token', token)
     .maybeSingle()
 
@@ -126,7 +155,8 @@ Deno.serve(async (req) => {
 
   if (error) return new Response('query failed', { status: 500 })
 
-  const ics = buildICS((data ?? []).map((r) => r.payload as Reminder))
+  const checkin = (profile.meta as { checkin?: string } | null)?.checkin
+  const ics = buildICS((data ?? []).map((r) => r.payload as Reminder), checkin)
 
   return new Response(ics, {
     headers: {
